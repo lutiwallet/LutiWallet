@@ -39,6 +39,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.app.lutiwallet.modelo.Transaccion
+import com.app.lutiwallet.modelo.Token
 import com.app.lutiwallet.modelo.agregarTransaccionFirebase
 import com.app.lutiwallet.modelo.cargarHistorialFirebase
 import com.app.lutiwallet.modelo.guardarHistorialEnDisco
@@ -64,7 +65,9 @@ fun BilleteraScreen(
     onNuevaCuenta: () -> Unit,
     onBloquear: () -> Unit,
     onAbrirConfig: () -> Unit,
-    textos: Map<String, String>
+    textos: Map<String, String>,
+    /** Enviar un token SPL (no SOL): lo maneja la pestaña Tokens. */
+    onEnviarToken: (Token) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -90,6 +93,11 @@ fun BilleteraScreen(
     var mostrarDialogoEnvio by remember { mutableStateOf(false) }
     var destinoInput by remember { mutableStateOf("") }
     var txSeleccionada by remember { mutableStateOf<Transaccion?>(null) }
+    // Panel de un activo (gráfico + comprar/vender) sin salir de la billetera
+    var tokenDetalle by remember { mutableStateOf<Token?>(null) }
+    var tokenParaSwap by remember { mutableStateOf<Token?>(null) }
+    var swapVender by remember { mutableStateOf(false) }
+    var favoritos by remember { mutableStateOf(obtenerFavoritos(context)) }
 
     val historialTotal = remember {
         mutableStateListOf<Transaccion>().apply {
@@ -112,7 +120,7 @@ fun BilleteraScreen(
                     guardarHistorialEnDisco(context, historialTotal)
                 }
             }
-            viewModel.refreshAll(context, direccionActiva, historialTotal) {}
+            if (!viewModel.cargaReciente(direccionActiva)) viewModel.refreshAll(context, direccionActiva, historialTotal) {}
         }
     }
 
@@ -218,6 +226,14 @@ fun BilleteraScreen(
                 })
             }
         } }
+
+        item {
+            BuscadorActivos(
+                misTokens = tokens,
+                onSeleccionar = { tokenDetalle = it },
+                modifier = Modifier.padding(bottom = 16.dp)
+            )
+        }
 
         item { Box(
             modifier = Modifier
@@ -352,6 +368,7 @@ fun BilleteraScreen(
                 Row(
                     Modifier.fillMaxWidth().padding(vertical = 5.dp)
                         .flotante(RoundedCornerShape(20.dp), elevation = 8.dp, glow = if (token.esLWT) LutiColors.Cyan else LutiColors.Violeta)
+                        .clickable { tokenDetalle = token }
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -430,6 +447,54 @@ fun BilleteraScreen(
         }
 
         item { Spacer(Modifier.height(80.dp)) }
+    }
+
+    // ── Panel del activo: gráfico, comprar / vender, enviar / recibir ──
+    tokenDetalle?.let { base ->
+        // Si no lo tenés (vino del buscador), traer precio y cambio 24h
+        var token by remember(base.mintAddress) { mutableStateOf(tokens.firstOrNull { it.mintAddress == base.mintAddress } ?: base) }
+        LaunchedEffect(base.mintAddress) {
+            if (token.precioUsd <= 0.0) {
+                val p = runCatching { JupiterManager.obtenerPrecios(listOf(base.mintAddress))[base.mintAddress] }.getOrNull() ?: 0.0
+                val c = runCatching { JupiterManager.obtenerCambios24h(listOf(base.mintAddress))[base.mintAddress] }.getOrNull() ?: 0.0
+                token = token.copy(precioUsd = p, cambio24h = if (token.cambio24h != 0.0) token.cambio24h else c)
+            }
+        }
+        TokenDetalleScreen(
+            token = token,
+            fiat = fiatSeleccionada,
+            esFavorito = favoritos.contains(token.mintAddress),
+            historialToken = historialFiltrado.filter { tx ->
+                tx.tokenSymbol == token.symbol || (tx.esSwap && tx.tokenSymbolDestino == token.symbol)
+            }.take(8),
+            onToggleFavorito = {
+                toggleFavorito(context, token.mintAddress)
+                guardarTokenFavorito(context, token)
+                favoritos = obtenerFavoritos(context)
+            },
+            onComprar = { tokenDetalle = null; swapVender = false; tokenParaSwap = token },
+            onVender = { tokenDetalle = null; swapVender = true; tokenParaSwap = token },
+            onEnviar = {
+                tokenDetalle = null
+                if (token.esSOL) mostrarOpcionesEnvio = true else onEnviarToken(token)
+            },
+            onRecibir = { tokenDetalle = null; mostrarDialogoRecibir = true },
+            onDismiss = { tokenDetalle = null }
+        )
+    }
+
+    tokenParaSwap?.let { t ->
+        SwapScreen(
+            viewModel = viewModel,
+            tokenDestino = t,
+            vender = swapVender,
+            tokens = tokens,
+            fraseActiva = fraseActiva,
+            direccionActiva = direccionActiva,
+            historialTotal = historialTotal,
+            onDismiss = { tokenParaSwap = null },
+            onSwapExitoso = { tokenParaSwap = null; viewModel.refreshAll(context, direccionActiva, historialTotal) {} }
+        )
     }
 
     if (mostrarDialogoRecibir) {

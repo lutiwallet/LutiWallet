@@ -54,7 +54,10 @@ fun TokensScreen(
     fraseActiva: String,
     textos: Map<String, String> = emptyMap(),
     onEnviarToken: (Token) -> Unit,
-    onRecibirToken: (Token) -> Unit
+    onRecibirToken: (Token) -> Unit,
+    /** Token a enviar elegido desde la pestaña Billetera. */
+    envioInicial: Token? = null,
+    onEnvioInicialUsado: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -101,6 +104,12 @@ fun TokensScreen(
 
     LaunchedEffect(direccionActiva) {
         viewModel.refreshTokens(direccionActiva)
+    }
+    LaunchedEffect(envioInicial) {
+        envioInicial?.let { t ->
+            tokenParaSeleccionarEnvio = tokens.firstOrNull { it.mintAddress == t.mintAddress } ?: t
+            onEnvioInicialUsado()
+        }
     }
 
     // Búsqueda con debounce: espera a que el usuario deje de tipear (evita resultados desordenados)

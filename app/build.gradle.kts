@@ -97,6 +97,7 @@ dependencies {
 
 
     implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("androidx.fragment:fragment-ktx:1.6.2")
 
     implementation("io.coil-kt:coil-compose:2.6.0")

@@ -34,6 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.lutiwallet.LutiCryptoManager
 import com.app.lutiwallet.SolanaUtils
 import com.app.lutiwallet.pantallas.BilleteraScreen
+import com.app.lutiwallet.pantallas.PantallaCargaInicial
 import com.app.lutiwallet.pantallas.ChatTab
 import com.app.lutiwallet.pantallas.ConfigScreen
 import com.app.lutiwallet.pantallas.ConversionTab
@@ -67,6 +68,7 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         com.app.lutiwallet.utils.TipoCambio.init(this)
+        com.app.lutiwallet.utils.AlertasWorker.crearCanales(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
         val permisos = mutableListOf(android.Manifest.permission.CAMERA).apply {
@@ -119,6 +121,8 @@ fun WalletApp(viewModel: WalletViewModel) {
 
     var isAuthenticated by remember { mutableStateOf(false) }
     var creandoPass by remember { mutableStateOf(false) }
+    /** Pantalla de carga breve después de desbloquear. */
+    var precargando by remember { mutableStateOf(false) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     val sessionLocked = remember { mutableStateOf(false) }
@@ -127,8 +131,12 @@ fun WalletApp(viewModel: WalletViewModel) {
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_PAUSE -> pausedAt = System.currentTimeMillis()
+                Lifecycle.Event.ON_PAUSE -> {
+                    pausedAt = System.currentTimeMillis()
+                    com.app.lutiwallet.utils.AlertasWorker.appVisible = false
+                }
                 Lifecycle.Event.ON_RESUME -> {
+                    com.app.lutiwallet.utils.AlertasWorker.appVisible = true
                     if (pausedAt > 0L && System.currentTimeMillis() - pausedAt > 5 * 60 * 1000L) {
                         sessionLocked.value = true
                     }
@@ -216,7 +224,7 @@ fun WalletApp(viewModel: WalletViewModel) {
 
         !isAuthenticated && !creandoPass -> {
             LoginScreen(
-                onLoginExitoso = { isAuthenticated = true },
+                onLoginExitoso = { isAuthenticated = true; precargando = true },
                 textoDesbloquear = textos["desbloquear"] ?: "DESBLOQUEAR",
                 textoLogin = textos["login"] ?: "INTRODUCE TU CLAVE"
             )
@@ -229,7 +237,21 @@ fun WalletApp(viewModel: WalletViewModel) {
             })
         }
 
+        precargando && direccionActiva != "No creada" -> {
+            PantallaCargaInicial(viewModel, direccionActiva) { precargando = false }
+        }
+
         else -> {
+            // Tipo de cambio en vivo mientras la app está abierta (cada minuto)
+            LaunchedEffect(Unit) { com.app.lutiwallet.utils.TipoCambio.mantenerActualizado() }
+            // Alertas en segundo plano (precios de favoritos + SOL recibido): solo direcciones públicas
+            LaunchedEffect(listaFrases.size) {
+                val dirs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    listaFrases.mapNotNull { runCatching { SolanaUtils.generateAddressFromMnemonic(it) }.getOrNull() }
+                }
+                com.app.lutiwallet.utils.AlertasWorker.programar(context, dirs)
+            }
+
             // Registrar / refrescar el FCM token — esperar a que Firebase auth esté lista
             val firebaseAuthReadyMain by viewModel.firebaseAuthReady.collectAsStateWithLifecycle()
             LaunchedEffect(direccionActiva, firebaseAuthReadyMain) {
@@ -248,6 +270,7 @@ fun WalletApp(viewModel: WalletViewModel) {
             }
 
             var tabSeleccionada by remember { mutableIntStateOf(0) }
+            var tokenEnvioPendiente by remember { mutableStateOf<com.app.lutiwallet.modelo.Token?>(null) }
             Scaffold(
                 containerColor = Color.Transparent,
                 bottomBar = {
@@ -285,7 +308,8 @@ fun WalletApp(viewModel: WalletViewModel) {
                             onNuevaCuenta = { mostrandoRegistro = true },
                             onBloquear = { isAuthenticated = false },
                             onAbrirConfig = { mostrarConfig = true },
-                            textos = textos
+                            textos = textos,
+                            onEnviarToken = { t -> tokenEnvioPendiente = t; tabSeleccionada = 1 }
                         )
 
                         1 -> TokensScreen(
@@ -294,7 +318,9 @@ fun WalletApp(viewModel: WalletViewModel) {
                             fraseActiva = fraseActiva,
                             textos = textos,
                             onEnviarToken = { tabSeleccionada = 0 },
-                            onRecibirToken = { tabSeleccionada = 0 }
+                            onRecibirToken = { tabSeleccionada = 0 },
+                            envioInicial = tokenEnvioPendiente,
+                            onEnvioInicialUsado = { tokenEnvioPendiente = null }
                         )
 
                         2 -> ConversionTab(

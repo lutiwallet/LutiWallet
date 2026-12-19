@@ -228,6 +228,23 @@ class WalletViewModel : ViewModel() {
     }
 
 
+    private var dirUltimaPrecarga = ""
+    private var ultimaPrecargaMs = 0L
+
+    /** Carga completa (saldo + precios + tokens) y espera a que termine. La usa la pantalla post-desbloqueo. */
+    suspend fun precargar(context: Context, direccionActiva: String) {
+        if (direccionActiva == "No creada") return
+        val historial = com.app.lutiwallet.modelo.cargarHistorialDesdeDisco(context).toMutableList()
+        refreshAll(context, direccionActiva, historial) {}
+        refreshAllJob?.join()
+        dirUltimaPrecarga = direccionActiva
+        ultimaPrecargaMs = System.currentTimeMillis()
+    }
+
+    /** true si recién se precargó esta cuenta (evita volver a cargar todo al entrar a la billetera). */
+    fun cargaReciente(direccionActiva: String): Boolean =
+        direccionActiva == dirUltimaPrecarga && System.currentTimeMillis() - ultimaPrecargaMs < 30_000
+
     fun refreshTokens(direccionActiva: String) {
         if (direccionActiva == "No creada") return
         refreshTokensJob?.cancel()

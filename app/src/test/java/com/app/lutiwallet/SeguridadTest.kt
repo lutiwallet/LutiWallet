@@ -93,3 +93,15 @@ class SeguridadTest {
         println("Rechazo esperado 2: $menos")
     }
 }
+
+class AlertasTokensTest {
+    /** En vivo: lee los tokens de una wallet pública con saldo y formatea cantidades recibidas. */
+    @org.junit.Test fun saldosDeTokens_leeCuentasReales() {
+        val r = com.app.lutiwallet.utils.AlertasWorker.saldosDeTokens("zmpMLRAH2Nt5ZDaax1jXH9QdmVRzw7rHm84sKpZa6wy")
+        println("TOKENS: ${r.size} mints, ej: ${r.entries.take(3)}")
+        org.junit.Assert.assertNotNull(r)
+        val f = com.app.lutiwallet.utils.AlertasWorker.Companion::formatearCantidadTexto
+        org.junit.Assert.assertEquals("1.5", f(java.math.BigDecimal("1.500000000")))
+        org.junit.Assert.assertEquals("0.000123", f(java.math.BigInteger("123456").toBigDecimal().movePointLeft(9)))
+    }
+}

@@ -16,7 +16,8 @@ import org.json.JSONObject
 /**
  * Tipos de cambio en vivo (cuántas unidades de cada moneda vale 1 USD).
  *  - ARS: dólar cripto (USDT) de CriptoYa — el relevante para quien compra/vende cripto en Argentina.
- *  - Resto: open.er-api.com (tasas de mercado, se actualizan a diario).
+ *  - Resto: Coinbase (tasas de mercado que se actualizan minuto a minuto los días hábiles);
+ *    si falla, open.er-api.com (una vez por día).
  * Se guardan en el teléfono: sin conexión se usa la última cotización conocida.
  * Los valores son estado de Compose: las pantallas se actualizan solas al llegar cotizaciones nuevas.
  */
@@ -26,7 +27,8 @@ object TipoCambio {
         "USD" to 1.0, "USDT" to 1.0, "ARS" to 1745.0, "BRL" to 5.67, "PYG" to 6237.0,
         "EUR" to 0.935, "CNY" to 6.71, "INR" to 92.5, "AED" to 3.6725, "GBP" to 0.783, "MXN" to 20.06
     )
-    private const val TTL_MS = 15 * 60 * 1000L
+    /** Con la app abierta se refresca cada minuto (ver [mantenerActualizado]). */
+    private const val TTL_MS = 60 * 1000L
     private const val PREFS = "LutiWalletPrefs"
     private const val KEY = "tipo_cambio_cache"
 
@@ -63,13 +65,26 @@ object TipoCambio {
             val client = LutiHttpClient.apiClient
             val nuevas = mutableMapOf<String, Double>()
 
+            // 1) Coinbase: cotizaciones intradiarias para todas las monedas
             runCatching {
+                val body = client.newCall(Request.Builder().url("https://api.coinbase.com/v2/exchange-rates?currency=USD").build())
+                    .execute().use { it.body?.string() } ?: return@runCatching
+                val rates = JSONObject(body).getJSONObject("data").getJSONObject("rates")
+                for (m in RESPALDO.keys) {
+                    val r = rates.optString(if (m == "USDT") "USD" else m).toDoubleOrNull() ?: continue
+                    if (r > 0) nuevas[m] = r
+                }
+            }
+
+            // 2) Respaldo diario si Coinbase no respondió
+            if (nuevas.size < RESPALDO.size - 1) runCatching {
                 val body = client.newCall(Request.Builder().url("https://open.er-api.com/v6/latest/USD").build())
                     .execute().use { it.body?.string() } ?: return@runCatching
                 val json = JSONObject(body)
                 if (json.optString("result") == "success") {
                     val rates = json.getJSONObject("rates")
                     for (m in RESPALDO.keys) {
+                        if (nuevas.containsKey(m)) continue
                         val r = rates.optDouble(if (m == "USDT") "USD" else m, -1.0)
                         if (r > 0) nuevas[m] = r
                     }
@@ -88,6 +103,14 @@ object TipoCambio {
                 .put("ts", actualizadoMs)
                 .put("arsCripto", arsEsCripto)
                 .toString())?.apply()
+        }
+    }
+
+    /** Mientras la pantalla que lo llama esté visible, refresca las cotizaciones cada minuto. */
+    suspend fun mantenerActualizado() {
+        while (true) {
+            runCatching { actualizar() }
+            kotlinx.coroutines.delay(TTL_MS)
         }
     }
 

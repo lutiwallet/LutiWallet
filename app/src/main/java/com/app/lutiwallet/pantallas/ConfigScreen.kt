@@ -155,6 +155,10 @@ fun ConfigScreen(
 
                 HorizontalDivider(color = Color.White.copy(0.1f))
 
+                AlertasConfig()
+
+                HorizontalDivider(color = Color.White.copy(0.1f))
+
 
                 ActionButton(
                     mod = Modifier.fillMaxWidth(),

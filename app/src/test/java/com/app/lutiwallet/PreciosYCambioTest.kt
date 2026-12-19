@@ -36,4 +36,15 @@ class PreciosYCambioTest {
         assertNotNull("GeckoTerminal debería devolver historial de LWT", lwt)
         println("SOL 24h: ${sol.size} puntos, último ${sol.last().precio} · LWT 1A: ${lwt!!.size} puntos")
     }
+
+    @Test fun tipoCambio_todasLasMonedasEnVivo() = kotlinx.coroutines.runBlocking {
+        com.app.lutiwallet.utils.TipoCambio.actualizar(forzar = true)
+        val t = com.app.lutiwallet.utils.TipoCambio
+        println("EN VIVO: " + listOf("ARS","BRL","EUR","GBP","MXN","CNY","INR","AED","PYG").joinToString(" ") { "$it=" + t.factor(it) })
+        org.junit.Assert.assertTrue(t.actualizadoMs > 0)
+        org.junit.Assert.assertTrue(t.factor("EUR") in 0.5..1.5)
+        org.junit.Assert.assertTrue(t.factor("BRL") in 2.0..15.0)
+        org.junit.Assert.assertTrue(t.factor("MXN") in 8.0..40.0)
+        org.junit.Assert.assertTrue(t.arsEsCripto)
+    }
 }

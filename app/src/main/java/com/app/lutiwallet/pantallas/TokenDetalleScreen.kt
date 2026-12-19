@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -213,8 +214,8 @@ fun TokenDetalleScreen(
 
                 // ── Comprar / Vender ──
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    BotonOperacion("Comprar", Icons.Rounded.SouthWest, LutiColors.Verde, true, onComprar, Modifier.weight(1f))
-                    BotonOperacion("Vender", Icons.Rounded.NorthEast, LutiColors.Rojo, tieneSaldo, onVender, Modifier.weight(1f))
+                    BotonOperacion("Comprar", Icons.Rounded.SouthWest, LutiColors.Cyan, true, onComprar, Modifier.weight(1f), relleno = true)
+                    BotonOperacion("Vender", Icons.Rounded.NorthEast, LutiColors.Violeta, tieneSaldo, onVender, Modifier.weight(1f))
                 }
                 if (!tieneSaldo) {
                     Text(
@@ -278,18 +279,28 @@ fun TokenDetalleScreen(
 }
 
 @Composable
-private fun BotonOperacion(texto: String, icono: androidx.compose.ui.graphics.vector.ImageVector, color: Color, enabled: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun BotonOperacion(
+    texto: String, icono: androidx.compose.ui.graphics.vector.ImageVector, color: Color, enabled: Boolean,
+    onClick: () -> Unit, modifier: Modifier, relleno: Boolean = false
+) {
+    // Estilo de marca (cian / violeta) para no competir con el verde/rojo del gráfico
     val alpha = if (enabled) 1f else 0.35f
+    val forma = RoundedCornerShape(18.dp)
+    val base = modifier.height(56.dp)
+    val fondo = if (relleno && enabled)
+        base.flotante(forma, elevation = 14.dp, glow = color).background(LutiColors.Acento, forma)
+    else
+        base.flotante(forma, elevation = if (enabled) 10.dp else 0.dp, glow = color)
+            .border(1.dp, color.copy(0.55f * alpha), forma)
+    val tinta = if (relleno && enabled) Color(0xFF06070D) else Color.White.copy(alpha)
     Row(
-        modifier.height(56.dp)
-            .flotante(RoundedCornerShape(18.dp), elevation = if (enabled) 14.dp else 0.dp, glow = color, fondo = color.copy(0.16f * alpha))
-            .clickable(enabled = enabled, onClick = onClick),
+        fondo.clickable(enabled = enabled, onClick = onClick),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icono, null, tint = color.copy(alpha), modifier = Modifier.size(18.dp))
+        Icon(icono, null, tint = tinta, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text(texto, color = color.copy(alpha), fontWeight = FontWeight.Black, fontSize = 15.sp)
+        Text(texto, color = tinta, fontWeight = FontWeight.Black, fontSize = 15.sp)
     }
 }
 
