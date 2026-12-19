@@ -14,6 +14,7 @@ import android.util.Log
 import androidx.core.content.FileProvider
 import androidx.core.content.ContextCompat
 import okhttp3.*
+import com.app.lutiwallet.utils.LutiHttpClient
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -22,7 +23,7 @@ import java.security.MessageDigest
 object UpdateManager {
 
     private const val JSON_URL = "https://lutiwallet.com/update.json"
-    private val client = OkHttpClient()
+    private val client = LutiHttpClient.apiClient
 
     private var expectedSha256: String = ""
 
@@ -43,7 +44,20 @@ object UpdateManager {
                         val json = JSONObject(jsonString)
                         val latestVersion = json.getInt("versionCode")
                         val apkUrl = json.getString("apkUrl")
-                        expectedSha256 = json.optString("apkSha256", "").lowercase()
+                        val sha256Raw = json.optString("apkSha256", "").lowercase()
+
+                        // SEGURIDAD: solo se descarga desde lutiwallet.com por HTTPS
+                        if (!urlPermitida(apkUrl)) {
+                            Log.e("LutiUpdate", "apkUrl fuera de lutiwallet.com — actualización rechazada")
+                            return
+                        }
+
+                        // SEGURIDAD: rechazar actualización si no hay hash — no instalar APK sin verificar
+                        if (sha256Raw.isEmpty()) {
+                            Log.e("LutiUpdate", "update.json sin apkSha256 — actualización rechazada")
+                            return
+                        }
+                        expectedSha256 = sha256Raw
 
                         val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
                         val currentVersion: Long = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -109,6 +123,16 @@ object UpdateManager {
                     }
                 }
 
+                // SEGURIDAD: el APK tiene que ser ESTA app (mismo paquete) y estar firmado con la MISMA clave.
+                // Si alguien toma control de lutiwallet.com, el hash coincide con lo que él publique,
+                // pero no puede firmar con tu clave: así se evita instalar una app de phishing.
+                if (!mismaFirmaYPaquete(appContext, destination)) {
+                    Log.e("LutiUpdate", "APK con otro paquete o firmado por otra clave. Descartado.")
+                    destination.delete()
+                    try { appContext.unregisterReceiver(this) } catch (e: Exception) { }
+                    return
+                }
+
                 installApk(appContext, destination)
                 try {
                     appContext.unregisterReceiver(this)
@@ -124,6 +148,44 @@ object UpdateManager {
             IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
             ContextCompat.RECEIVER_EXPORTED
         )
+    }
+
+    private fun urlPermitida(url: String): Boolean {
+        val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return false
+        val host = uri.host?.lowercase() ?: return false
+        return uri.scheme == "https" && (host == "lutiwallet.com" || host.endsWith(".lutiwallet.com"))
+    }
+
+    /** SHA-256 de los certificados de firma, para comparar el APK descargado con la app instalada. */
+    @Suppress("DEPRECATION")
+    private fun huellasFirma(info: android.content.pm.PackageInfo?): Set<String> {
+        if (info == null) return emptySet()
+        val firmas = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val si = info.signingInfo ?: return emptySet()
+            if (si.hasMultipleSigners()) si.apkContentsSigners else si.signingCertificateHistory
+        } else info.signatures
+        return firmas.orEmpty().map { sig ->
+            MessageDigest.getInstance("SHA-256").digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+        }.toSet()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun mismaFirmaYPaquete(context: Context, apk: File): Boolean = try {
+        val pm = context.packageManager
+        val flag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+            android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES else android.content.pm.PackageManager.GET_SIGNATURES
+        val nuevo = pm.getPackageArchiveInfo(apk.absolutePath, flag)?.also {
+            it.applicationInfo?.sourceDir = apk.absolutePath
+            it.applicationInfo?.publicSourceDir = apk.absolutePath
+        }
+        val actual = pm.getPackageInfo(context.packageName, flag)
+        val firmasNuevo = huellasFirma(nuevo)
+        val firmasActual = huellasFirma(actual)
+        nuevo != null && nuevo.packageName == context.packageName &&
+            firmasNuevo.isNotEmpty() && firmasActual.isNotEmpty() && firmasNuevo.any { it in firmasActual }
+    } catch (e: Exception) {
+        Log.e("LutiUpdate", "No se pudo verificar la firma del APK: ${e.message}")
+        false
     }
 
     private fun calcularSha256(file: File): String {

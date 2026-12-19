@@ -1,5 +1,6 @@
 package com.app.lutiwallet.pantallas
 
+import com.app.lutiwallet.ui.theme.*
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,7 +38,7 @@ fun CrearPasswordScreen(
     ) {
         Icon(
             Icons.Rounded.Security, null,
-            tint = Color.Cyan,
+            tint = LutiColors.Cyan,
             modifier = Modifier.size(48.dp)
         )
         Spacer(Modifier.height(16.dp))
@@ -50,7 +51,7 @@ fun CrearPasswordScreen(
         Text(
             "8+ caracteres, Mayúscula, Número y Símbolo",
             fontSize = 12.sp,
-            color = Color.Gray,
+            color = LutiColors.TextoSec,
             textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(24.dp))
@@ -81,7 +82,7 @@ fun CrearPasswordScreen(
                 .height(56.dp),
             shape = RoundedCornerShape(16.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = if (valida) Color.Cyan else Color.DarkGray
+                containerColor = if (valida) LutiColors.Cyan else Color.DarkGray
             )
         ) {
             Text("CONTINUAR", color = Color.Black, fontWeight = FontWeight.Bold)

@@ -6,15 +6,17 @@ plugins {
 }
 
 android {
+    // Tests JVM: android.util.Log (usado por bitcoinj) devuelve valores por defecto en vez de lanzar
+    testOptions { unitTests.isReturnDefaultValues = true }
     namespace = "com.app.lutiwallet"
     compileSdk = 35
 
     defaultConfig {
         applicationId = "com.app.lutiwallet"
         minSdk = 24
-        targetSdk = 35 // Android 15
-        versionCode = 20
-        versionName = "2.0"
+        targetSdk = 35
+        versionCode = 26
+        versionName = "2.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -116,6 +118,7 @@ dependencies {
     implementation("com.google.guava:guava:31.1-android")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.1")
 }

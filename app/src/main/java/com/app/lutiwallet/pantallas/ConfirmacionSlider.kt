@@ -1,5 +1,6 @@
 package com.app.lutiwallet.pantallas
 
+import com.app.lutiwallet.ui.theme.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -68,7 +69,7 @@ fun ConfirmacionSlider(
                     .fillMaxHeight()
                     .fillMaxWidth(animatedProgress)
                     .background(
-                        if (confirmado) Color.Green.copy(0.4f) else Color.Cyan.copy(0.25f),
+                        if (confirmado) Color.Green.copy(0.4f) else LutiColors.Cyan.copy(0.25f),
                         RoundedCornerShape(28.dp)
                     )
             )
@@ -92,7 +93,7 @@ fun ConfirmacionSlider(
                     .padding(start = thumbOffsetDp)
                     .size(thumbSizeDp)
                     .clip(CircleShape)
-                    .background(if (habilitado) Color.Cyan else Color.Gray)
+                    .background(if (habilitado) LutiColors.Cyan else LutiColors.TextoSec)
                     .pointerInput(habilitado, maxOffset) {
                         if (!habilitado || maxOffset <= 0f) return@pointerInput
 
@@ -149,7 +150,7 @@ fun DialogoConfirmacion(
 ) {
     AlertDialog(
         onDismissRequest = { if (!ejecutando) onDismiss() },
-        containerColor = Color(0xFF1A1A1A),
+        containerColor = LutiColors.Dialogo,
         title = {
             Text(titulo, color = Color.White, fontWeight = FontWeight.Black, fontSize = 18.sp)
         },
@@ -164,12 +165,12 @@ fun DialogoConfirmacion(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         CircularProgressIndicator(
-                            color = Color.Cyan,
+                            color = LutiColors.Cyan,
                             strokeWidth = 2.dp,
                             modifier = Modifier.size(24.dp)
                         )
                         Spacer(Modifier.width(12.dp))
-                        Text("Procesando...", color = Color.Gray, fontSize = 13.sp)
+                        Text("Procesando...", color = LutiColors.TextoSec, fontSize = 13.sp)
                     }
                 } else {
                     ConfirmacionSlider(onConfirmado = onConfirmado)
@@ -180,7 +181,7 @@ fun DialogoConfirmacion(
         dismissButton = {
             if (!ejecutando) {
                 TextButton(onClick = onDismiss) {
-                    Text("CANCELAR", color = Color.Gray)
+                    Text("CANCELAR", color = LutiColors.TextoSec)
                 }
             }
         }

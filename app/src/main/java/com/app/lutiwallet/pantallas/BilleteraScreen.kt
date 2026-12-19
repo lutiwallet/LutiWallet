@@ -1,5 +1,6 @@
 package com.app.lutiwallet.pantallas
 
+import com.app.lutiwallet.ui.theme.*
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -7,6 +8,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -56,6 +59,7 @@ fun BilleteraScreen(
     fraseActiva: String,
     listaFrases: List<String>,
     walletActualIdx: Int,
+    firebaseAuthReady: Boolean = false,
     onCambiarWallet: (Int) -> Unit,
     onNuevaCuenta: () -> Unit,
     onBloquear: () -> Unit,
@@ -96,85 +100,89 @@ fun BilleteraScreen(
     val factor = obtenerFactorFiat(fiatSeleccionada, precioDolarCrypto)
     val totalFiat = totalUsd * factor
 
-    LaunchedEffect(direccionActiva) {
+    LaunchedEffect(direccionActiva, firebaseAuthReady) {
         if (direccionActiva != "No creada") {
-            cargarHistorialFirebase(direccionActiva) { txsFirebase ->
-                val clavesLocales = historialTotal.map { "${it.fecha}_${it.hora}_${it.tipo}_${it.monto}" }.toSet()
-                txsFirebase.filter { "${it.fecha}_${it.hora}_${it.tipo}_${it.monto}" !in clavesLocales }.forEach {
-                    historialTotal.add(it)
+            if (firebaseAuthReady) {
+                cargarHistorialFirebase(direccionActiva) { txsFirebase ->
+                    val clavesLocales = historialTotal.map { "${it.fecha}_${it.hora}_${it.tipo}_${it.monto}" }.toSet()
+                    txsFirebase.filter { "${it.fecha}_${it.hora}_${it.tipo}_${it.monto}" !in clavesLocales }.forEach {
+                        historialTotal.add(it)
+                    }
+                    historialTotal.sortByDescending { it.timestamp }
+                    guardarHistorialEnDisco(context, historialTotal)
                 }
-                historialTotal.sortByDescending { it.timestamp }
-                guardarHistorialEnDisco(context, historialTotal)
             }
             viewModel.refreshAll(context, direccionActiva, historialTotal) {}
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+    val nivel = nivelLwt(tokens)
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp)
+    ) {
 
         if (sinConexion) {
-            Surface(
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
-                color = Color(0xFF332200),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
+                    color = Color(0xFF332200),
+                    shape = RoundedCornerShape(12.dp)
                 ) {
-                    Icon(
-                        Icons.Rounded.WifiOff,
-                        contentDescription = null,
-                        tint = Color(0xFFFFAA00),
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            "Sin conexión a internet",
-                            color = Color(0xFFFFAA00),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
+                    Row(
+                        Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Rounded.WifiOff,
+                            contentDescription = null,
+                            tint = Color(0xFFFFAA00),
+                            modifier = Modifier.size(18.dp)
                         )
-                        Text(
-                            "Mostrando datos guardados. Conectate para actualizar.",
-                            color = Color(0xFFFFAA00).copy(0.75f),
-                            fontSize = 11.sp
-                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                "Sin conexión a internet",
+                                color = Color(0xFFFFAA00),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                            Text(
+                                "Mostrando datos guardados. Conectate para actualizar.",
+                                color = Color(0xFFFFAA00).copy(0.75f),
+                                fontSize = 11.sp
+                            )
+                        }
                     }
                 }
             }
         }
 
-        Row(
+        item { Row(
             Modifier.fillMaxWidth().padding(vertical = 15.dp),
             Arrangement.SpaceBetween,
             Alignment.CenterVertically
         ) {
             Column(Modifier.clickable { if (listaFrases.isNotEmpty()) menuExpandido = true }) {
-                Text("LUTIWALLET", fontSize = 24.sp, fontWeight = FontWeight.Black, color = Color.White)
-                if (listaFrases.isNotEmpty()) Text("Cuenta ${walletActualIdx + 1} ▾", fontSize = 11.sp, color = Color.Cyan)
+                Text(
+                    "LUTIWALLET", fontSize = 24.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp,
+                    style = androidx.compose.ui.text.TextStyle(brush = LutiColors.Acento)
+                )
+                if (listaFrases.isNotEmpty()) Text("Cuenta ${walletActualIdx + 1} ▾", fontSize = 11.sp, color = LutiColors.Cyan)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = { onAbrirConfig() },
-                    modifier = Modifier.background(Color.White.copy(0.05f), CircleShape)
-                ) {
+                BotonCircular(onClick = { onAbrirConfig() }) {
                     Icon(Icons.Default.Settings, null, tint = Color.White, modifier = Modifier.size(20.dp))
                 }
                 Spacer(Modifier.width(8.dp))
                 Box {
-                    Surface(
-                        onClick = { menuMonedaExpandido = true },
-                        color = Color.White.copy(0.05f),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(0.5.dp, Color.White.copy(0.1f))
+                    Box(
+                        Modifier.height(42.dp).flotante(RoundedCornerShape(14.dp), elevation = 8.dp)
+                            .clickable { menuMonedaExpandido = true }.padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            fiatSeleccionada, color = Color.White,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            fontWeight = FontWeight.Bold, fontSize = 12.sp
-                        )
+                        Text(fiatSeleccionada, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                     DropdownMenu(expanded = menuMonedaExpandido, onDismissRequest = { menuMonedaExpandido = false }) {
                         MONEDAS_FIAT.forEach { moneda ->
@@ -187,12 +195,9 @@ fun BilleteraScreen(
                     }
                 }
                 Spacer(Modifier.width(8.dp))
-                IconButton(
-                    onClick = { viewModel.refreshAll(context, direccionActiva, historialTotal) {} },
-                    modifier = Modifier.background(Color.White.copy(0.05f), CircleShape)
-                ) {
-                    if (cargando) CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.Cyan, strokeWidth = 2.dp)
-                    else Icon(Icons.Default.Refresh, null, tint = Color.White)
+                BotonCircular(onClick = { viewModel.refreshAll(context, direccionActiva, historialTotal) {} }) {
+                    if (cargando) CircularProgressIndicator(modifier = Modifier.size(18.dp), color = LutiColors.Cyan, strokeWidth = 2.dp)
+                    else Icon(Icons.Default.Refresh, null, tint = Color.White, modifier = Modifier.size(20.dp))
                 }
             }
             DropdownMenu(expanded = menuExpandido, onDismissRequest = { menuExpandido = false }) {
@@ -203,7 +208,7 @@ fun BilleteraScreen(
                     })
                 }
                 HorizontalDivider(color = Color.White.copy(0.1f))
-                DropdownMenuItem(text = { Text("+ Nueva cuenta", color = Color.Cyan) }, onClick = {
+                DropdownMenuItem(text = { Text("+ Nueva cuenta", color = LutiColors.Cyan) }, onClick = {
                     onNuevaCuenta()
                     menuExpandido = false
                 })
@@ -212,29 +217,31 @@ fun BilleteraScreen(
                     menuExpandido = false
                 })
             }
-        }
+        } }
 
-        Box(
+        item { Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(vertical = 6.dp)
+                .flotante(RoundedCornerShape(30.dp), elevation = 30.dp, glow = LutiColors.Cyan)
                 .background(
-                    Brush.verticalGradient(listOf(Color(0xFF1E1E1E), Color(0xFF121212))),
-                    RoundedCornerShape(28.dp)
+                    Brush.linearGradient(
+                        listOf(LutiColors.Violeta.copy(0.35f), Color.Transparent, LutiColors.Cyan.copy(0.22f))
+                    )
                 )
-                .border(0.5.dp, Color.White.copy(0.1f), RoundedCornerShape(28.dp))
-                .padding(28.dp)
+                .padding(26.dp)
         ) {
             Column(horizontalAlignment = Alignment.Start) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         textos["balance"] ?: "BALANCE TOTAL",
                         fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                        color = Color.Gray, letterSpacing = 1.sp
+                        color = LutiColors.TextoSec, letterSpacing = 1.sp
                     )
                     Spacer(Modifier.width(8.dp))
                     Icon(
                         imageVector = if (saldoVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                        contentDescription = null, tint = Color.Gray,
+                        contentDescription = null, tint = LutiColors.TextoSec,
                         modifier = Modifier.size(16.dp).clickable {
                             saldoVisible = !saldoVisible
                             prefsSeguras.edit().putBoolean("saldo_visible", saldoVisible).apply()
@@ -251,16 +258,16 @@ fun BilleteraScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(color = Color.Cyan.copy(0.1f), shape = RoundedCornerShape(20.dp)) {
+                    Surface(color = LutiColors.Cyan.copy(0.1f), shape = RoundedCornerShape(20.dp)) {
                         Text(
                             if (saldoVisible) "$ ${totalUsd.format(2)} USD" else "**** USD",
-                            color = Color.Cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            color = LutiColors.Cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                         )
                     }
                     Spacer(Modifier.width(8.dp))
                     if (saldoVisible && cambioPortfolio != 0.0) {
-                        val colorCambio = if (cambioPortfolio >= 0) Color(0xFF00C853) else Color(0xFFFF5252)
+                        val colorCambio = if (cambioPortfolio >= 0) LutiColors.Verde else LutiColors.Rojo
                         val signo = if (cambioPortfolio >= 0) "+" else ""
                         Surface(color = colorCambio.copy(alpha = 0.15f), shape = RoundedCornerShape(20.dp)) {
                             Row(
@@ -284,124 +291,151 @@ fun BilleteraScreen(
                         }
                         Spacer(Modifier.width(8.dp))
                     }
-                    Surface(color = Color.White.copy(0.05f), shape = RoundedCornerShape(20.dp)) {
+                    Surface(color = Color.White.copy(0.08f), shape = RoundedCornerShape(20.dp)) {
                         Text(
                             if (saldoVisible) "${saldo.format(4)} SOL" else "**** SOL",
-                            color = Color.Gray, fontSize = 12.sp,
+                            color = Color.White.copy(0.75f), fontSize = 12.sp,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                         )
                     }
                 }
+                if (nivel != NivelLwt.NINGUNO) {
+                    Spacer(Modifier.height(14.dp))
+                    Row(
+                        Modifier.background(LutiColors.Acento, RoundedCornerShape(20.dp)).padding(horizontal = 12.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.WorkspacePremium, null, tint = Color(0xFF05060B), modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(nivel.etiqueta, color = Color(0xFF05060B), fontSize = 11.sp, fontWeight = FontWeight.Black)
+                    }
+                }
+            }
+        } }
+
+        item { Spacer(Modifier.height(24.dp)) }
+
+        item {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
+                if (!mostrarOpcionesEnvio) {
+                    ActionButton(Modifier.weight(1f), textos["recibir"] ?: "Recibir", Icons.Rounded.QrCode, Color.White) {
+                        mostrarDialogoRecibir = true
+                    }
+                    ActionButton(Modifier.weight(1f), textos["enviar"] ?: "Enviar", Icons.Rounded.Send, LutiColors.Cyan) {
+                        mostrarOpcionesEnvio = true
+                    }
+                } else {
+                    ActionButton(Modifier.weight(1f), textos["escanear"] ?: "Escanear", Icons.Rounded.PhotoCamera, Color.White) {
+                        mostrarCamara = true
+                    }
+                    ActionButton(Modifier.weight(1f), textos["retirar"] ?: "Retirar", Icons.Rounded.ArrowUpward, LutiColors.Cyan) {
+                        mostrarDialogoEnvio = true
+                        mostrarOpcionesEnvio = false
+                    }
+                }
+            }
+            if (mostrarOpcionesEnvio) {
+                TextButton(onClick = { mostrarOpcionesEnvio = false }, modifier = Modifier.fillMaxWidth()) {
+                    Text(textos["volver"] ?: "Volver", color = LutiColors.TextoSec, fontSize = 12.sp)
+                }
             }
         }
 
-        Spacer(Modifier.height(24.dp))
-
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
-            if (!mostrarOpcionesEnvio) {
-                ActionButton(Modifier.weight(1f), textos["recibir"] ?: "Recibir", Icons.Rounded.QrCode, Color.White) {
-                    mostrarDialogoRecibir = true
-                }
-                ActionButton(Modifier.weight(1f), textos["enviar"] ?: "Enviar", Icons.Rounded.Send, Color.Cyan) {
-                    mostrarOpcionesEnvio = true
-                }
-            } else {
-                ActionButton(Modifier.weight(1f), textos["escanear"] ?: "Escanear", Icons.Rounded.PhotoCamera, Color.White) {
-                    mostrarCamara = true
-                }
-                ActionButton(Modifier.weight(1f), textos["retirar"] ?: "Retirar", Icons.Rounded.ArrowUpward, Color.Cyan) {
-                    mostrarDialogoEnvio = true
-                    mostrarOpcionesEnvio = false
-                }
-            }
-        }
-        if (mostrarOpcionesEnvio) {
-            TextButton(onClick = { mostrarOpcionesEnvio = false }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                Text(textos["volver"] ?: "Volver", color = Color.Gray, fontSize = 12.sp)
-            }
-        }
-
-        Spacer(Modifier.height(24.dp))
+        item { Spacer(Modifier.height(24.dp)) }
 
         if (tokens.isNotEmpty()) {
-            Text(textos["mis_activos"] ?: "MIS ACTIVOS", fontSize = 11.sp, fontWeight = FontWeight.Black, color = Color.Gray, letterSpacing = 1.5.sp)
-            Spacer(Modifier.height(10.dp))
-            tokens.forEach { token ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ImagenToken(
-                        symbol = token.symbol,
-                        mintAddress = token.mintAddress,
-                        logoUrl = token.logoUrl,
-                        size = 36.dp
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(token.symbol, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        Text(token.name, color = Color.Gray, fontSize = 11.sp)
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("${token.balance.format(4)} ${token.symbol}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        if (token.precioUsd > 0) Text("u$ ${token.valorUsd.format(2)}", color = Color.Cyan, fontSize = 11.sp)
-                    }
-                }
+            item {
+                TituloSeccion(textos["mis_activos"] ?: "MIS ACTIVOS")
+                Spacer(Modifier.height(10.dp))
             }
-            Spacer(Modifier.height(16.dp))
-        }
-
-        Text(textos["historial"] ?: "HISTORIAL DE ACTIVIDAD", fontSize = 11.sp, fontWeight = FontWeight.Black, color = Color.Gray, letterSpacing = 1.5.sp)
-
-        LazyColumn(modifier = Modifier.fillMaxSize().padding(top = 16.dp)) {
-            items(historialFiltrado) { tx ->
+            items(tokens) { token ->
                 Row(
-                    Modifier.fillMaxWidth().padding(vertical = 10.dp).clickable { txSeleccionada = tx },
+                    Modifier.fillMaxWidth().padding(vertical = 5.dp)
+                        .flotante(RoundedCornerShape(20.dp), elevation = 8.dp, glow = if (token.esLWT) LutiColors.Cyan else LutiColors.Violeta)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        Modifier.size(44.dp).background(
-                            when {
-                                tx.esSwap -> Color.Cyan.copy(0.15f)
-                                tx.esEnvio -> Color.White.copy(0.05f)
-                                else -> Color.Cyan.copy(0.1f)
-                            }, CircleShape
-                        ), contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            when {
-                                tx.esSwap -> Icons.Rounded.SwapHoriz
-                                tx.esEnvio -> Icons.Rounded.NorthEast
-                                else -> Icons.Rounded.SouthWest
-                            },
-                            null,
-                            tint = when {
-                                tx.esSwap -> Color.Cyan
-                                tx.esEnvio -> Color.White
-                                else -> Color.Cyan
-                            },
-                            modifier = Modifier.size(18.dp)
-                        )
+                    ImagenToken(symbol = token.symbol, mintAddress = token.mintAddress, logoUrl = token.logoUrl, size = 40.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(token.symbol, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            BadgesToken(token)
+                        }
+                        Text(token.name.take(22), color = LutiColors.TextoSec, fontSize = 11.sp, maxLines = 1)
                     }
-                    Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-                        Text(tx.tipo, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Text("${tx.fecha} • ${tx.hora}", color = Color.Gray, fontSize = 11.sp)
-                        if (tx.esSwap && tx.montoDestino.isNotEmpty()) {
-                            Text("→ ${tx.montoDestino} ${tx.tokenSymbolDestino}", color = Color.Cyan, fontSize = 11.sp)
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("${formatearCantidad(token.balance)} ${token.symbol}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (token.cambio24h != 0.0) { ChipCambio(token.cambio24h); Spacer(Modifier.width(6.dp)) }
+                            if (token.precioUsd > 0) Text("u$ ${token.valorUsd.format(2)}", color = LutiColors.Cyan, fontSize = 11.sp)
                         }
                     }
-                    Text(
-                        if (tx.esSwap) "${tx.monto} ${tx.tokenSymbol}"
-                        else "${if (tx.esEnvio) "-" else "+"} ${tx.monto}",
-                        color = if (tx.esEnvio) Color.White else Color.Cyan,
-                        fontWeight = FontWeight.Black, fontSize = 15.sp
-                    )
                 }
             }
+            item { Spacer(Modifier.height(16.dp)) }
         }
+
+        item {
+            TituloSeccion(textos["historial"] ?: "HISTORIAL DE ACTIVIDAD")
+            Spacer(Modifier.height(10.dp))
+        }
+
+        items(historialFiltrado) { tx ->
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 5.dp)
+                    .flotante(RoundedCornerShape(20.dp), elevation = 6.dp)
+                    .clickable { txSeleccionada = tx }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier.size(44.dp).background(
+                        when {
+                            tx.esSwap -> LutiColors.Cyan.copy(0.15f)
+                            tx.esEnvio -> Color.White.copy(0.05f)
+                            else -> LutiColors.Cyan.copy(0.1f)
+                        }, CircleShape
+                    ), contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        when {
+                            tx.esSwap -> Icons.Rounded.SwapHoriz
+                            tx.esEnvio -> Icons.Rounded.NorthEast
+                            else -> Icons.Rounded.SouthWest
+                        },
+                        null,
+                        tint = when {
+                            tx.esSwap -> LutiColors.Cyan
+                            tx.esEnvio -> Color.White
+                            else -> LutiColors.Cyan
+                        },
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                    Text(tx.tipo, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
+                    Text("${tx.fecha} • ${tx.hora}", color = LutiColors.TextoSec, fontSize = 11.sp)
+                    if (tx.esSwap && tx.montoDestino.isNotEmpty()) {
+                        Text("→ ${tx.montoDestino} ${tx.tokenSymbolDestino}", color = LutiColors.Cyan, fontSize = 11.sp)
+                    }
+                }
+                Text(
+                    if (tx.esSwap) "${tx.monto} ${tx.tokenSymbol}"
+                    else "${if (tx.esEnvio) "-" else "+"} ${tx.monto}",
+                    color = if (tx.esEnvio) Color.White else LutiColors.Cyan,
+                    fontWeight = FontWeight.Black, fontSize = 15.sp
+                )
+            }
+        }
+
+        item { Spacer(Modifier.height(80.dp)) }
     }
 
     if (mostrarDialogoRecibir) {
         AlertDialog(
             onDismissRequest = { mostrarDialogoRecibir = false },
-            containerColor = Color(0xFF1A1A1A),
+            containerColor = LutiColors.Dialogo,
             title = {
                 Text(textos["recibir_sol"] ?: "RECIBIR SOL", color = Color.White, fontWeight = FontWeight.Black,
                     textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
@@ -424,13 +458,13 @@ fun BilleteraScreen(
                     ) {
                         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(direccionActiva, color = Color.White, fontSize = 10.sp, modifier = Modifier.weight(1f), maxLines = 1)
-                            Icon(Icons.Default.ContentCopy, null, tint = Color.Cyan, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.ContentCopy, null, tint = LutiColors.Cyan, modifier = Modifier.size(16.dp))
                         }
                     }
                 }
             },
             confirmButton = {
-                Button(onClick = { mostrarDialogoRecibir = false }, colors = ButtonDefaults.buttonColors(containerColor = Color.Cyan)) {
+                Button(onClick = { mostrarDialogoRecibir = false }, colors = ButtonDefaults.buttonColors(containerColor = LutiColors.Cyan)) {
                     Text("LISTO", color = Color.Black)
                 }
             }
@@ -445,18 +479,24 @@ fun BilleteraScreen(
         var paso by remember { mutableStateOf(1) }
 
         val montoNum = mont.toDoubleOrNull() ?: 0.0
-        val comisionLuti = montoNum * COMISION_PORCENTAJE
+        val porcentajeComision = comisionPara(TipoOperacion.ENVIO, tokens)
+        val comisionLuti = montoNum * porcentajeComision
         val gasFee = 0.00001
         val totalDescontar = if (montoNum > 0) montoNum + comisionLuti + gasFee else 0.0
 
         Dialog(
             onDismissRequest = { if (!enviando) { mostrarDialogoEnvio = false; errorMsj = null } },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
         ) {
-            Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0B0B0B))) {
+            Box(modifier = Modifier.fillMaxSize().background(LutiColors.FondoBrush)) {
+                // Scroll + espacio para teclado/barras: el resumen y el slider de confirmación siempre alcanzables
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .verticalScroll(rememberScrollState())
                         .padding(20.dp)
                 ) {
                     Row(
@@ -485,11 +525,7 @@ fun BilleteraScreen(
                                 label = { Text("Dirección Destino") },
                                 shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier.fillMaxWidth(),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedTextColor = Color.White,
-                                    unfocusedTextColor = Color.White,
-                                    focusedBorderColor = Color.Cyan
-                                )
+                                colors = lutiTextFieldColors()
                             )
                             OutlinedTextField(
                                 value = mont,
@@ -499,46 +535,42 @@ fun BilleteraScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 trailingIcon = {
                                     TextButton(onClick = {
-                                        val maxEnviable = saldo - gasFee - (saldo * COMISION_PORCENTAJE)
+                                        val maxEnviable = saldo - gasFee - (saldo * porcentajeComision)
                                         mont = maxEnviable.coerceAtLeast(0.0).format(6)
-                                    }) { Text("MAX", color = Color.Cyan, fontSize = 11.sp) }
+                                    }) { Text("MAX", color = LutiColors.Cyan, fontSize = 11.sp) }
                                 },
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedTextColor = Color.White,
-                                    unfocusedTextColor = Color.White,
-                                    focusedBorderColor = Color.Cyan
-                                )
+                                colors = lutiTextFieldColors()
                             )
 
                             if (montoNum > 0) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(Color.White.copy(0.05f), RoundedCornerShape(12.dp))
+                                        .flotante(RoundedCornerShape(16.dp), elevation = 8.dp)
                                         .padding(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                                        Text("Enviás", color = Color.Gray, fontSize = 13.sp)
+                                        Text("Enviás", color = LutiColors.TextoSec, fontSize = 13.sp)
                                         Text("${montoNum.format(6)} SOL", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                     }
                                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                                        Text("Red Solana (gas)", color = Color.Gray, fontSize = 12.sp)
+                                        Text("Red Solana (gas)", color = LutiColors.TextoSec, fontSize = 12.sp)
                                         Text("0.00001 SOL", color = Color.White, fontSize = 12.sp)
                                     }
                                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                                        Text("LutiWallet (0.1%)", color = Color.Gray, fontSize = 12.sp)
+                                        Text(etiquetaComision(porcentajeComision), color = LutiColors.TextoSec, fontSize = 12.sp)
                                         Text("${"%.9f".format(Locale.US, comisionLuti)} SOL", color = Color.White, fontSize = 12.sp)
                                     }
                                     HorizontalDivider(color = Color.White.copy(0.1f))
                                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                                        Text("Total a descontar", color = Color.Cyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                        Text("${totalDescontar.format(9)} SOL", color = Color.Cyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                        Text("Total a descontar", color = LutiColors.Cyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                        Text("${totalDescontar.format(9)} SOL", color = LutiColors.Cyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                     }
                                     if (precioUsd > 0) {
                                         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                                            Text("Valor aprox", color = Color.Gray, fontSize = 12.sp)
-                                            Text("≈ u$ ${(montoNum * precioUsd).format(2)}", color = Color.Gray, fontSize = 12.sp)
+                                            Text("Valor aprox", color = LutiColors.TextoSec, fontSize = 12.sp)
+                                            Text("≈ u$ ${(montoNum * precioUsd).format(2)}", color = LutiColors.TextoSec, fontSize = 12.sp)
                                         }
                                     }
                                 }
@@ -548,22 +580,20 @@ fun BilleteraScreen(
                                 Text(errorMsj!!, color = Color.Red, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
 
-                            Button(
+                            BotonAcento(
+                                texto = textos["continuar"] ?: "CONTINUAR",
+                                modifier = Modifier.fillMaxWidth(),
                                 onClick = {
                                     val mFinal = mont.toDoubleOrNull() ?: 0.0
                                     when {
                                         dest.isBlank() -> errorMsj = "Ingresá una dirección destino"
+                                        !com.app.lutiwallet.SolanaUtils.isValidAddress(dest.trim()) -> errorMsj = "Dirección Solana inválida"
                                         mFinal < MONTO_MINIMO_ENVIO -> errorMsj = "Mínimo de envío: $MONTO_MINIMO_ENVIO SOL"
                                         totalDescontar > saldo -> errorMsj = "Saldo insuficiente"
                                         else -> { errorMsj = null; paso = 2 }
                                     }
-                                },
-                                modifier = Modifier.fillMaxWidth().height(56.dp),
-                                shape = RoundedCornerShape(16.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color.Cyan)
-                            ) {
-                                Text(textos["continuar"] ?: "CONTINUAR", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                            }
+                                }
+                            )
                         }
 
                     } else {
@@ -572,18 +602,18 @@ fun BilleteraScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(Color.White.copy(0.05f), RoundedCornerShape(16.dp))
+                                    .flotante(RoundedCornerShape(20.dp))
                                     .padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text(textos["resumen"] ?: "RESUMEN", fontSize = 10.sp, color = Color.Gray, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                                Text(textos["resumen"] ?: "RESUMEN", fontSize = 10.sp, color = LutiColors.TextoSec, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                                 HorizontalDivider(color = Color.White.copy(0.1f))
                                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                                    Text("Enviás", color = Color.Gray)
+                                    Text("Enviás", color = LutiColors.TextoSec)
                                     Text("${montoNum.format(6)} SOL", color = Color.White, fontWeight = FontWeight.Bold)
                                 }
                                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                                    Text("Para", color = Color.Gray)
+                                    Text("Para", color = LutiColors.TextoSec)
                                     Text(
                                         dest.take(8) + "..." + dest.takeLast(6),
                                         color = Color.White, fontWeight = FontWeight.Bold
@@ -591,7 +621,7 @@ fun BilleteraScreen(
                                 }
                                 if (precioUsd > 0) {
                                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                                        Text("Valor aprox", color = Color.Gray)
+                                        Text("Valor aprox", color = LutiColors.TextoSec)
                                         Text("≈ u$ ${(montoNum * precioUsd).format(2)}", color = Color.White)
                                     }
                                 }
@@ -600,24 +630,24 @@ fun BilleteraScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(Color.White.copy(0.05f), RoundedCornerShape(16.dp))
+                                    .flotante(RoundedCornerShape(20.dp))
                                     .padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text(textos["comisiones"] ?: "COMISIONES", fontSize = 10.sp, color = Color.Gray, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                                Text(textos["comisiones"] ?: "COMISIONES", fontSize = 10.sp, color = LutiColors.TextoSec, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                                 HorizontalDivider(color = Color.White.copy(0.1f))
                                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                                    Text("Red Solana (gas)", color = Color.Gray, fontSize = 13.sp)
+                                    Text("Red Solana (gas)", color = LutiColors.TextoSec, fontSize = 13.sp)
                                     Text("0.00001 SOL", color = Color.White, fontSize = 13.sp)
                                 }
                                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                                    Text("LutiWallet (0.1%)", color = Color.Gray, fontSize = 13.sp)
+                                    Text(etiquetaComision(porcentajeComision), color = LutiColors.TextoSec, fontSize = 13.sp)
                                     Text("${"%.9f".format(Locale.US, comisionLuti)} SOL", color = Color.White, fontSize = 13.sp)
                                 }
                                 HorizontalDivider(color = Color.White.copy(0.1f))
                                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                                    Text("Total comisiones", color = Color.Cyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                    Text("${(comisionLuti + gasFee).format(9)} SOL", color = Color.Cyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    Text("Total comisiones", color = LutiColors.Cyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    Text("${(comisionLuti + gasFee).format(9)} SOL", color = LutiColors.Cyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
 
@@ -629,9 +659,9 @@ fun BilleteraScreen(
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    CircularProgressIndicator(color = Color.Cyan, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+                                    CircularProgressIndicator(color = LutiColors.Cyan, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
                                     Spacer(Modifier.width(12.dp))
-                                    Text(textos["procesando"] ?: "Procesando envío...", color = Color.Gray, fontSize = 14.sp)
+                                    Text(textos["procesando"] ?: "Procesando envío...", color = LutiColors.TextoSec, fontSize = 14.sp)
                                 }
                             } else {
                                 ConfirmacionSlider(
@@ -641,44 +671,42 @@ fun BilleteraScreen(
                                             errorMsj = null
                                             try {
                                                 val mFinal = mont.toDoubleOrNull() ?: 0.0
-                                                val cFinal = mFinal * COMISION_PORCENTAJE
+                                                val cFinal = mFinal * porcentajeComision
                                                 val cLimpia = "%.9f".format(Locale.US, cFinal).toDouble()
 
-                                                val txCom = withContext(Dispatchers.IO) {
-                                                    SolanaManager.sendSolReal(fraseActiva, DIRECCION_TESORERIA, cLimpia)
+                                                // Envío principal primero — comisión solo si tiene éxito
+                                                val txId = withContext(Dispatchers.IO) {
+                                                    SolanaManager.sendSolReal(fraseActiva, dest.trim(), mFinal)
                                                 }
-                                                if (txCom != null) {
-                                                    delay(1000)
-                                                    val txId = withContext(Dispatchers.IO) {
-                                                        SolanaManager.sendSolReal(fraseActiva, dest.trim(), mFinal)
+                                                if (txId != null) {
+                                                    // Envío exitoso — cobrar comisión
+                                                    if (cLimpia >= 0.000001) {
+                                                        withContext(Dispatchers.IO) {
+                                                            SolanaManager.sendSolReal(fraseActiva, DIRECCION_TESORERIA, cLimpia)
+                                                        }
                                                     }
-                                                    if (txId != null) {
-                                                        mostrarDialogoEnvio = false
-                                                        Toast.makeText(context, "¡Envío exitoso!", Toast.LENGTH_LONG).show()
-                                                        val now = Calendar.getInstance().time
-                                                        val nuevaTx = Transaccion(
-                                                            tipo = if (dest.trim() == direccionActiva.trim()) "Autotransferencia" else "Enviaste",
-                                                            monto = totalDescontar.toBigDecimal().stripTrailingZeros().toPlainString(),
-                                                            fecha = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(now),
-                                                            hora = SimpleDateFormat("HH:mm", Locale.getDefault()).format(now),
-                                                            esEnvio = true,
-                                                            de = direccionActiva,
-                                                            para = dest.trim(),
-                                                            estado = "Éxito",
-                                                            direccionOwner = direccionActiva
-                                                        )
-                                                        historialTotal.add(0, nuevaTx)
-                                                        guardarHistorialEnDisco(context, historialTotal)
-                                                        agregarTransaccionFirebase(nuevaTx)
-                                                        dest = ""; mont = ""; destinoInput = ""
-                                                        delay(2500)
-                                                        viewModel.refreshAll(context, direccionActiva, historialTotal) {}
-                                                    } else {
-                                                        errorMsj = "Error en el envío principal."
-                                                        paso = 1
-                                                    }
+                                                    mostrarDialogoEnvio = false
+                                                    Toast.makeText(context, "¡Envío exitoso!", Toast.LENGTH_LONG).show()
+                                                    val now = Calendar.getInstance().time
+                                                    val nuevaTx = Transaccion(
+                                                        tipo = if (dest.trim() == direccionActiva.trim()) "Autotransferencia" else "Enviaste",
+                                                        monto = totalDescontar.toBigDecimal().stripTrailingZeros().toPlainString(),
+                                                        fecha = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(now),
+                                                        hora = SimpleDateFormat("HH:mm", Locale.getDefault()).format(now),
+                                                        esEnvio = true,
+                                                        de = direccionActiva,
+                                                        para = dest.trim(),
+                                                        estado = "Éxito",
+                                                        direccionOwner = direccionActiva
+                                                    )
+                                                    historialTotal.add(0, nuevaTx)
+                                                    guardarHistorialEnDisco(context, historialTotal)
+                                                    if (firebaseAuthReady) agregarTransaccionFirebase(nuevaTx)
+                                                    dest = ""; mont = ""; destinoInput = ""
+                                                    delay(2500)
+                                                    viewModel.refreshAll(context, direccionActiva, historialTotal) {}
                                                 } else {
-                                                    errorMsj = "La red no pudo procesar la comisión."
+                                                    errorMsj = "Error en el envío. No se cobró comisión."
                                                     paso = 1
                                                 }
                                             } catch (e: Exception) {
@@ -706,21 +734,21 @@ fun BilleteraScreen(
         val tx = txSeleccionada!!
         AlertDialog(
             onDismissRequest = { txSeleccionada = null },
-            containerColor = Color(0xFF1A1A1A),
-            title = { Text("DETALLES", color = Color.Cyan, fontWeight = FontWeight.Bold) },
+            containerColor = LutiColors.Dialogo,
+            title = { Text("DETALLES", color = LutiColors.Cyan, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    DetailItem("Monto", "${tx.monto} SOL", Color.Cyan)
+                    DetailItem("Monto", "${tx.monto} SOL", LutiColors.Cyan)
                     DetailItem("Fecha", tx.fecha, Color.White)
                     DetailItem("Hora", tx.hora, Color.White)
                     DetailItem("Estado", tx.estado, if (tx.estado == "Éxito") Color.Green else Color.Red)
                     HorizontalDivider(color = Color.White.copy(0.1f), modifier = Modifier.padding(vertical = 4.dp))
-                    Text("DE:", fontSize = 10.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
+                    Text("DE:", fontSize = 10.sp, color = LutiColors.TextoSec, fontWeight = FontWeight.Bold)
                     SelectionContainer {
                         Text(tx.de, fontSize = 9.sp, color = Color.White,
                             modifier = Modifier.fillMaxWidth().background(Color.Black, RoundedCornerShape(4.dp)).padding(8.dp))
                     }
-                    Text("PARA:", fontSize = 10.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
+                    Text("PARA:", fontSize = 10.sp, color = LutiColors.TextoSec, fontWeight = FontWeight.Bold)
                     SelectionContainer {
                         Text(tx.para, fontSize = 9.sp, color = Color.White,
                             modifier = Modifier.fillMaxWidth().background(Color.Black, RoundedCornerShape(4.dp)).padding(8.dp))
@@ -728,7 +756,7 @@ fun BilleteraScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { txSeleccionada = null }) { Text("CERRAR", color = Color.Cyan) }
+                TextButton(onClick = { txSeleccionada = null }) { Text("CERRAR", color = LutiColors.Cyan) }
             }
         )
     }
@@ -737,7 +765,7 @@ fun BilleteraScreen(
         Dialog(onDismissRequest = { mostrarCamara = false }) {
             Box(modifier = Modifier.size(350.dp).clip(RoundedCornerShape(28.dp)).background(Color.Black)) {
                 com.app.lutiwallet.QRScannerView { resultado ->
-                    destinoInput = resultado
+                    destinoInput = parsearDireccionQR(resultado)
                     mostrarCamara = false
                     mostrarDialogoEnvio = true
                 }
@@ -751,7 +779,7 @@ fun BilleteraScreen(
 @Composable
 fun DetailItem(label: String, value: String, valueColor: Color) {
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-        Text(label, color = Color.Gray, fontSize = 13.sp)
+        Text(label, color = LutiColors.TextoSec, fontSize = 13.sp)
         Text(value, color = valueColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
     }
 }
@@ -764,14 +792,7 @@ fun ActionButton(
     col: Color,
     onClick: () -> Unit
 ) {
-    Button(
-        onClick = onClick,
-        modifier = mod.height(56.dp),
-        shape = RoundedCornerShape(16.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = col, contentColor = Color.Black)
-    ) {
-        Icon(ico, null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(txt.uppercase(), fontWeight = FontWeight.Black, fontSize = 12.sp)
-    }
+    // Acción principal (cyan) con degradé; secundaria translúcida
+    if (col == LutiColors.Cyan) BotonAcento(txt, onClick, mod, icono = ico)
+    else BotonGlass(txt, onClick, mod, icono = ico)
 }

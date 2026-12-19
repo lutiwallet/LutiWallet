@@ -14,10 +14,14 @@ data class Token(
     val valorUsd: Double get() = balance * precioUsd
     val esSOL: Boolean get() = mintAddress == "So11111111111111111111111111111111111111112"
     val esVerificado: Boolean get() = mintAddress in TOKENS_VERIFICADOS
+    val esLWT: Boolean get() = mintAddress == com.app.lutiwallet.utils.LWT_MINT_ADDRESS
+    /** Los mints creados en pump.fun terminan en "pump" (vanity address del launchpad). */
+    val esPumpFun: Boolean get() = mintAddress.endsWith("pump")
 }
 
 
 val TOKENS_VERIFICADOS = setOf(
+    com.app.lutiwallet.utils.LWT_MINT_ADDRESS,      // LWT
     "So11111111111111111111111111111111111111112",  // SOL
     "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", // USDC
     "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", // USDT
@@ -39,6 +43,7 @@ private const val CDN = "https://cdn.jsdelivr.net/gh/solana-labs/token-list@main
 
 val TOKENS_POPULARES = listOf(
     Token("SOL",  "Solana",       "So11111111111111111111111111111111111111112",  0.0, 9, logoUrl = "$CDN/So11111111111111111111111111111111111111112/logo.png"),
+    Token("LWT",  "LutiWallet Token", com.app.lutiwallet.utils.LWT_MINT_ADDRESS, 0.0, 6, logoUrl = com.app.lutiwallet.utils.LWT_LOGO),
     Token("USDC", "USD Coin",     "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", 0.0, 6, logoUrl = "$CDN/EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v/logo.png"),
     Token("USDT", "Tether",       "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", 0.0, 6, logoUrl = "https://tether.to/images/logoCircle.png"),
     Token("RAY",  "Raydium",      "4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R", 0.0, 6, logoUrl = "$CDN/4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R/logo.png"),

@@ -33,6 +33,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import com.app.lutiwallet.utils.TOKEN_METADATA_FALLBACK
+import com.google.firebase.auth.FirebaseAuth
 
 class WalletViewModel : ViewModel() {
 
@@ -69,15 +70,14 @@ class WalletViewModel : ViewModel() {
     private val _sinConexion = MutableStateFlow(false)
     val sinConexion: StateFlow<Boolean> = _sinConexion.asStateFlow()
 
-    fun setUpdateUrl(url: String) { _updateUrl.value = url }
+    private val _firebaseAuthReady = MutableStateFlow(false)
+    val firebaseAuthReady: StateFlow<Boolean> = _firebaseAuthReady.asStateFlow()
 
+    fun setUpdateUrl(url: String) { _updateUrl.value = url }
 
     @Volatile private var direccionActual: String = ""
 
-
     private var refreshAllJob: Job? = null
-
-
     private var refreshTokensJob: Job? = null
 
     init {
@@ -85,6 +85,35 @@ class WalletViewModel : ViewModel() {
             delay(1500)
             _isLoading.value = false
         }
+        iniciarFirebaseAuth(intentos = 0)
+    }
+
+    private fun iniciarFirebaseAuth(intentos: Int) {
+        val auth = FirebaseAuth.getInstance()
+        if (auth.currentUser != null) {
+            // Sesión anónima ya activa — Firebase SDK maneja el refresh del token solo
+            Log.d("LutiWallet", "Firebase auth: sesión existente (uid=${auth.currentUser!!.uid})")
+            _firebaseAuthReady.value = true
+            return
+        }
+        auth.signInAnonymously()
+            .addOnSuccessListener {
+                Log.d("LutiWallet", "Firebase signInAnonymously OK (uid=${auth.currentUser?.uid})")
+                _firebaseAuthReady.value = true
+            }
+            .addOnFailureListener { e ->
+                Log.e("LutiWallet", "Firebase auth falló (intento ${intentos + 1}): ${e.javaClass.simpleName} — ${e.message}")
+                if (intentos < 2) {
+                    val delayMs = if (intentos == 0) 3_000L else 8_000L
+                    viewModelScope.launch {
+                        delay(delayMs)
+                        iniciarFirebaseAuth(intentos + 1)
+                    }
+                } else {
+                    Log.e("LutiWallet", "Firebase auth no disponible tras 3 intentos")
+                    _firebaseAuthReady.value = true
+                }
+            }
     }
 
 
@@ -138,10 +167,11 @@ class WalletViewModel : ViewModel() {
 
                 if (direccionActiva != direccionActual) return@launch
 
+                val primeraCarga = !prefsSeguras.contains("ultimo_saldo_$direccionActiva")
                 val saldoAnterior = prefsSeguras
                     .getFloat("ultimo_saldo_$direccionActiva", 0f).toDouble()
 
-                if (saldoEnRed > (saldoAnterior + 0.000001)) {
+                if (!primeraCarga && saldoEnRed > (saldoAnterior + 0.000001)) {
                     val diff = saldoEnRed - saldoAnterior
                     val now = Calendar.getInstance().time
                     val nuevaTx = Transaccion(

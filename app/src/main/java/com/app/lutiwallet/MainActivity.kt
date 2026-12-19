@@ -14,8 +14,10 @@ import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.CurrencyExchange
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +42,7 @@ import com.app.lutiwallet.pantallas.LoginScreen
 import com.app.lutiwallet.pantallas.RegistroScreen
 import com.app.lutiwallet.utils.TEXTOS_IDIOMAS
 import com.app.lutiwallet.utils.obtenerPrefsSeguras
+import com.app.lutiwallet.utils.verificarPassword
 import com.app.lutiwallet.viewmodel.WalletViewModel
 import com.google.firebase.database.FirebaseDatabase
 import com.google.firebase.messaging.FirebaseMessaging
@@ -51,6 +54,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import com.app.lutiwallet.pantallas.StakingScreen
 import com.app.lutiwallet.pantallas.TokensScreen
+import com.app.lutiwallet.ui.theme.BarraNavFlotante
+import com.app.lutiwallet.ui.theme.FondoLuti
+import com.app.lutiwallet.ui.theme.ItemNav
+import com.app.lutiwallet.ui.theme.LutiColors
 
 class MainActivity : FragmentActivity() {
     private val viewModel: WalletViewModel by viewModels()
@@ -59,6 +66,7 @@ class MainActivity : FragmentActivity() {
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        com.app.lutiwallet.utils.TipoCambio.init(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
         val permisos = mutableListOf(android.Manifest.permission.CAMERA).apply {
@@ -84,8 +92,19 @@ class MainActivity : FragmentActivity() {
         splashScreen.setKeepOnScreenCondition { viewModel.isLoading.value }
 
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
-                Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF0B0B0B)) {
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    primary = LutiColors.Cyan,
+                    secondary = LutiColors.Violeta,
+                    background = LutiColors.Fondo,
+                    surface = LutiColors.Superficie,
+                    surfaceContainer = LutiColors.Dialogo,
+                    surfaceContainerHigh = LutiColors.Dialogo,
+                    surfaceContainerHighest = LutiColors.Dialogo,
+                    onSurfaceVariant = LutiColors.TextoSec
+                )
+            ) {
+                FondoLuti {
                     WalletApp(viewModel = viewModel)
                 }
             }
@@ -130,9 +149,30 @@ fun WalletApp(viewModel: WalletViewModel) {
     val listaFrases = remember {
         mutableStateListOf<String>().apply {
             val guardadas = prefsSeguras.getStringSet("lista_frases", emptySet()) ?: emptySet()
-            addAll(guardadas.map { txt ->
-                try { LutiCryptoManager.decrypt(txt) } catch (e: Exception) { txt }
-            })
+            var migrationHappened = false
+            val cifradosActualizados = mutableSetOf<String>()
+
+            for (cifrado in guardadas) {
+                // Intentar migración de v2 → v3 cuando sea posible
+                val migrado = LutiCryptoManager.tryMigrateFromLegacy(cifrado)
+                val cifradoFinal = if (migrado != null) { migrationHappened = true; migrado } else cifrado
+
+                val frase = try {
+                    LutiCryptoManager.decrypt(cifradoFinal)
+                } catch (e: Exception) {
+                    // Descifrado falló (auth v2 expirada y v3 aún no migró).
+                    // Saltar esta entrada en vez de agregar basura — el usuario verá
+                    // "No creada" y puede recuperar importando la frase.
+                    continue
+                }
+                add(frase)
+                cifradosActualizados.add(cifradoFinal)
+            }
+
+            // Guardar el set actualizado si hubo migración v2 → v3
+            if (migrationHappened) {
+                prefsSeguras.edit().putStringSet("lista_frases", cifradosActualizados).apply()
+            }
         }
     }
 
@@ -150,6 +190,8 @@ fun WalletApp(viewModel: WalletViewModel) {
     val direccionActiva = remember(fraseActiva) {
         if (fraseActiva.isEmpty()) "No creada" else SolanaUtils.generateAddressFromMnemonic(fraseActiva)
     }
+    // Clave para sellar/verificar el historial remoto (antes de que las pantallas lo carguen)
+    remember(fraseActiva) { com.app.lutiwallet.utils.SelloHistorial.registrar(direccionActiva, fraseActiva) }
 
     when {
 
@@ -188,9 +230,10 @@ fun WalletApp(viewModel: WalletViewModel) {
         }
 
         else -> {
-            // Registrar / refrescar el FCM token en Firebase cada vez que el usuario se autentica
-            LaunchedEffect(direccionActiva) {
-                if (direccionActiva != "No creada") {
+            // Registrar / refrescar el FCM token — esperar a que Firebase auth esté lista
+            val firebaseAuthReadyMain by viewModel.firebaseAuthReady.collectAsStateWithLifecycle()
+            LaunchedEffect(direccionActiva, firebaseAuthReadyMain) {
+                if (direccionActiva != "No creada" && firebaseAuthReadyMain) {
                     FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
                         if (task.isSuccessful) {
                             val fcmToken = task.result
@@ -206,41 +249,23 @@ fun WalletApp(viewModel: WalletViewModel) {
 
             var tabSeleccionada by remember { mutableIntStateOf(0) }
             Scaffold(
+                containerColor = Color.Transparent,
                 bottomBar = {
-                    NavigationBar(containerColor = Color(0xFF0B0B0B)) {
-                        NavigationBarItem(
-                            icon = { Icon(Icons.Rounded.AccountBalanceWallet, null) },
-                            label = { Text(textos["nav_billetera"] ?: "Billetera", fontSize = 10.sp) },
-                            selected = tabSeleccionada == 0,
-                            onClick = { tabSeleccionada = 0 }
-                        )
-                        NavigationBarItem(
-                            icon = { Icon(Icons.Rounded.Token, null) },
-                            label = { Text(textos["nav_tokens"] ?: "Tokens", fontSize = 10.sp) },
-                            selected = tabSeleccionada == 1,
-                            onClick = { tabSeleccionada = 1 }
-                        )
-                        NavigationBarItem(
-                            icon = { Icon(Icons.Rounded.CurrencyExchange, null) },
-                            label = { Text(textos["nav_conversion"] ?: "Conversión", fontSize = 10.sp) },
-                            selected = tabSeleccionada == 2,
-                            onClick = { tabSeleccionada = 2 }
-                        )
-                        NavigationBarItem(
-                            icon = { Icon(Icons.Rounded.Savings, null) },
-                            label = { Text(textos["nav_staking"] ?: "Staking", fontSize = 10.sp) },
-                            selected = tabSeleccionada == 3,
-                            onClick = { tabSeleccionada = 3 }
-                        )
-                        NavigationBarItem(
-                            icon = { Icon(Icons.Rounded.Chat, null) },
-                            label = { Text(textos["nav_chat"] ?: "LutiChat", fontSize = 10.sp) },
-                            selected = tabSeleccionada == 4,
-                            onClick = { tabSeleccionada = 4 }
-                        )
-                    }
+                    BarraNavFlotante(
+                        items = listOf(
+                            ItemNav(Icons.Rounded.AccountBalanceWallet, textos["nav_billetera"] ?: "Billetera"),
+                            ItemNav(Icons.Rounded.Token, textos["nav_tokens"] ?: "Tokens"),
+                            ItemNav(Icons.Rounded.CurrencyExchange, textos["nav_conversion"] ?: "Conversión"),
+                            ItemNav(Icons.Rounded.Savings, textos["nav_staking"] ?: "Staking"),
+                            ItemNav(Icons.Rounded.Chat, textos["nav_chat"] ?: "LutiChat")
+                        ),
+                        seleccionado = tabSeleccionada,
+                        onSeleccionar = { tabSeleccionada = it }
+                    )
                 }
             ) { innerPadding ->
+                val sinConexion by viewModel.sinConexion.collectAsStateWithLifecycle()
+                val firebaseAuthReady by viewModel.firebaseAuthReady.collectAsStateWithLifecycle()
                 Box(modifier = Modifier
                     .padding(innerPadding)
                     .consumeWindowInsets(innerPadding)
@@ -252,6 +277,7 @@ fun WalletApp(viewModel: WalletViewModel) {
                             fraseActiva = fraseActiva,
                             listaFrases = listaFrases,
                             walletActualIdx = walletActualIdx,
+                            firebaseAuthReady = firebaseAuthReady,
                             onCambiarWallet = { idx ->
                                 walletActualIdx = idx
                                 prefsSeguras.edit().putInt("current_idx", idx).apply()
@@ -274,7 +300,8 @@ fun WalletApp(viewModel: WalletViewModel) {
                         2 -> ConversionTab(
                             saldoSol = viewModel.saldo.collectAsStateWithLifecycle().value,
                             precioSolUsd = viewModel.precioUsd.collectAsStateWithLifecycle().value,
-                            textos = textos
+                            textos = textos,
+                            tokens = viewModel.tokens.collectAsStateWithLifecycle().value
                         )
 
                         3 -> StakingScreen(
@@ -286,8 +313,42 @@ fun WalletApp(viewModel: WalletViewModel) {
 
                         4 -> ChatTab(
                             direccionPropia = direccionActiva,
+                            fraseActiva = fraseActiva,
+                            firebaseAuthReady = firebaseAuthReady,
                             alVolverABilletera = { tabSeleccionada = 0 }
                         )
+                    }
+
+                    // Overlay sin internet — visible en todas las tabs
+                    if (sinConexion) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.55f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .background(LutiColors.Dialogo, RoundedCornerShape(20.dp))
+                                    .padding(horizontal = 40.dp, vertical = 32.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.WifiOff,
+                                    contentDescription = null,
+                                    tint = Color(0xFFFFAA00),
+                                    modifier = Modifier.size(56.dp)
+                                )
+                                Text(
+                                    "SIN INTERNET",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 18.sp,
+                                    letterSpacing = 2.sp
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -296,6 +357,8 @@ fun WalletApp(viewModel: WalletViewModel) {
     if (mostrarConfig) {
         ConfigScreen(
             direccionActiva = direccionActiva,
+            fraseActiva = fraseActiva,
+            listaFrases = listaFrases,
             idiomaSeleccionado = idiomaSeleccionado,
             onIdiomaChange = { idiomaSeleccionado = it },
             onDismiss = { mostrarConfig = false }
@@ -306,13 +369,18 @@ fun WalletApp(viewModel: WalletViewModel) {
     if (updateUrl != null) {
         var ojoFrase by remember { mutableStateOf(false) }
         var descargando by remember { mutableStateOf(false) }
+        // H-7: confirmación de contraseña antes de revelar frase semilla
+        var pedirPassParaFrase by remember { mutableStateOf(false) }
+        var passConfirmInput by remember { mutableStateOf("") }
+        var errorPassConfirm by remember { mutableStateOf(false) }
+
         AlertDialog(
             onDismissRequest = { /* no dismissable */ },
-            containerColor = Color(0xFF1A1A1A),
+            containerColor = LutiColors.Dialogo,
             title = {
                 Text(
                     "Nueva versión disponible",
-                    color = Color.Cyan,
+                    color = LutiColors.Cyan,
                     fontWeight = FontWeight.Bold
                 )
             },
@@ -321,42 +389,64 @@ fun WalletApp(viewModel: WalletViewModel) {
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(
-                        "Antes de actualizar, asegurate de tener guardada tu frase semilla.",
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        textAlign = TextAlign.Center
-                    )
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .background(Color.Black, RoundedCornerShape(12.dp))
-                            .padding(16.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (ojoFrase) {
-                            SelectionContainer {
-                                val datoGuardado = prefsSeguras.getString("frase_segura_$direccionActiva", "") ?: ""
-                                val fraseReal = try { LutiCryptoManager.decrypt(datoGuardado) } catch (e: Exception) { datoGuardado }
-                                Text(fraseReal, color = Color.White, textAlign = TextAlign.Center, fontSize = 14.sp)
+                    if (fraseActiva.isNotEmpty()) {
+                        // Usuario con cuenta — mostrar aviso y opción de ver frase
+                        Text(
+                            "Antes de actualizar, asegurate de tener guardada tu frase semilla.",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            textAlign = TextAlign.Center
+                        )
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(Color.Black, RoundedCornerShape(12.dp))
+                                .padding(16.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (ojoFrase) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    val datoGuardado = prefsSeguras.getString("frase_segura_$direccionActiva", "") ?: ""
+                                    val fraseReal = try { LutiCryptoManager.decrypt(datoGuardado) } catch (e: Exception) { datoGuardado }
+                                    Text(fraseReal, color = Color.White, textAlign = TextAlign.Center, fontSize = 14.sp)
+                                    TextButton(onClick = { com.app.lutiwallet.utils.copiarSensible(context, fraseReal) }) {
+                                        Text("Copiar (se borra en 60 s)", color = LutiColors.Cyan, fontSize = 12.sp)
+                                    }
+                                }
+                            } else {
+                                Text("•••• •••• •••• •••• •••• ••••", color = Color.Gray, fontSize = 16.sp)
                             }
-                        } else {
-                            Text("•••• •••• •••• •••• •••• ••••", color = Color.Gray, fontSize = 16.sp)
                         }
-                    }
-                    IconButton(onClick = { ojoFrase = !ojoFrase }) {
-                        Icon(
-                            if (ojoFrase) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                            contentDescription = null,
-                            tint = Color.Cyan
+                        IconButton(onClick = {
+                            if (ojoFrase) {
+                                ojoFrase = false
+                            } else {
+                                pedirPassParaFrase = true
+                                passConfirmInput = ""
+                                errorPassConfirm = false
+                            }
+                        }) {
+                            Icon(
+                                if (ojoFrase) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = null,
+                                tint = LutiColors.Cyan
+                            )
+                        }
+                        Text(
+                            "IMPORTANTE: Si alguien obtiene esta frase, tendrá acceso total a tus fondos.",
+                            color = Color.Red,
+                            fontSize = 10.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    } else {
+                        // Usuario sin cuenta — mensaje simple
+                        Text(
+                            "Hay una nueva versión disponible. Actualizá para continuar.",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            textAlign = TextAlign.Center
                         )
                     }
-                    Text(
-                        "IMPORTANTE: Si alguien obtiene esta frase, tendrá acceso total a tus fondos.",
-                        color = Color.Red,
-                        fontSize = 10.sp,
-                        textAlign = TextAlign.Center
-                    )
                 }
             },
             confirmButton = {
@@ -367,18 +457,84 @@ fun WalletApp(viewModel: WalletViewModel) {
                             UpdateManager.downloadAndInstall(context, updateUrl!!)
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.Cyan),
+                    colors = ButtonDefaults.buttonColors(containerColor = LutiColors.Cyan),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        if (descargando) "Descargando..." else "Ya la guardé — ACTUALIZAR",
+                        if (descargando) "Descargando..." else "ACTUALIZAR",
                         color = Color.Black,
                         fontWeight = FontWeight.Bold
                     )
                 }
             }
         )
+
+        // H-7: diálogo de confirmación de contraseña para ver frase semilla
+        if (pedirPassParaFrase) {
+            AlertDialog(
+                onDismissRequest = {
+                    pedirPassParaFrase = false
+                    passConfirmInput = ""
+                    errorPassConfirm = false
+                },
+                containerColor = LutiColors.Dialogo,
+                title = {
+                    Text("Verificá tu identidad", color = Color.White, fontWeight = FontWeight.Bold)
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Ingresá tu contraseña para ver la frase semilla.",
+                            color = Color.Gray,
+                            fontSize = 13.sp
+                        )
+                        OutlinedTextField(
+                            value = passConfirmInput,
+                            onValueChange = { passConfirmInput = it; errorPassConfirm = false },
+                            label = { Text("Contraseña") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            isError = errorPassConfirm,
+                            supportingText = if (errorPassConfirm) {
+                                { Text("Contraseña incorrecta", color = Color.Red) }
+                            } else null,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val claveEnDisco = prefsSeguras.getString("app_password", "") ?: ""
+                            if (verificarPassword(passConfirmInput, claveEnDisco, prefsSeguras)) {
+                                ojoFrase = true
+                                pedirPassParaFrase = false
+                                passConfirmInput = ""
+                                errorPassConfirm = false
+                            } else {
+                                errorPassConfirm = true
+                                passConfirmInput = ""
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = LutiColors.Cyan),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("CONFIRMAR", color = Color.Black, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        pedirPassParaFrase = false
+                        passConfirmInput = ""
+                        errorPassConfirm = false
+                    }) {
+                        Text("Cancelar", color = Color.Gray)
+                    }
+                }
+            )
+        }
     }
 
     if (fraseRecienGenerada != null) {
@@ -386,8 +542,11 @@ fun WalletApp(viewModel: WalletViewModel) {
             onDismissRequest = { fraseRecienGenerada = null },
             title = { Text("Guarda tu Frase") },
             text = {
-                SelectionContainer {
-                    Text(fraseRecienGenerada!!, color = Color.Cyan)
+                Column {
+                    Text(fraseRecienGenerada!!, color = LutiColors.Cyan)
+                    TextButton(onClick = { com.app.lutiwallet.utils.copiarSensible(context, fraseRecienGenerada!!) }) {
+                        Text("Copiar (se borra en 60 s)", color = LutiColors.Cyan, fontSize = 12.sp)
+                    }
                 }
             },
             confirmButton = {

@@ -5,20 +5,30 @@ import com.app.lutiwallet.modelo.Token
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
 object SolanaTokenManager {
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-        .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-        .build()
+    // Usar cliente con certificate pinning — ALTA-7
+    private val client = LutiHttpClient.rpcClient
     private const val RPC_URL = "https://api.mainnet-beta.solana.com"
     private const val TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+    private const val TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
 
+    /**
+     * Tokens del programa SPL clásico + Token-2022 (pump.fun, $LWT y otros tokens nuevos).
+     * Si el mismo mint aparece en varias cuentas, se suman los balances.
+     */
     suspend fun obtenerTokensDeLaWallet(direccion: String): List<Token> = withContext(Dispatchers.IO) {
+        val todos = obtenerTokensDePrograma(direccion, TOKEN_PROGRAM) +
+                obtenerTokensDePrograma(direccion, TOKEN_2022_PROGRAM)
+        todos.groupBy { it.mintAddress }.map { (_, lista) ->
+            lista.first().copy(balance = lista.sumOf { it.balance })
+        }
+    }
+
+    private fun obtenerTokensDePrograma(direccion: String, programa: String): List<Token> {
         try {
             val json = """
                 {
@@ -27,7 +37,7 @@ object SolanaTokenManager {
                     "method": "getTokenAccountsByOwner",
                     "params": [
                         "$direccion",
-                        { "programId": "$TOKEN_PROGRAM" },
+                        { "programId": "$programa" },
                         { "encoding": "jsonParsed" }
                     ]
                 }
@@ -39,10 +49,10 @@ object SolanaTokenManager {
                 .build()
 
             val response = client.newCall(request).execute()
-            val body = response.body?.string() ?: return@withContext emptyList()
+            val body = response.body?.string() ?: return emptyList()
             val root = JSONObject(body)
 
-            if (!root.has("result")) return@withContext emptyList()
+            if (!root.has("result")) return emptyList()
 
             val accounts = root.getJSONObject("result").getJSONArray("value")
             val tokens = mutableListOf<Token>()
@@ -77,10 +87,10 @@ object SolanaTokenManager {
                 }
             }
 
-            tokens
+            return tokens
         } catch (e: Exception) {
-            Log.e("SolanaTokenManager", "Error obteniendo tokens: ${e.message}")
-            emptyList()
+            Log.e("SolanaTokenManager", "Error obteniendo tokens ($programa): ${e.message}")
+            return emptyList()
         }
     }
 

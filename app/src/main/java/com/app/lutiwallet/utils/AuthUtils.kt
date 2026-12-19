@@ -87,9 +87,9 @@ fun mostrarBiometria(
     onSuccess: () -> Unit,
     onError: () -> Unit = {}
 ) {
-    val authenticators =
-        BiometricManager.Authenticators.BIOMETRIC_STRONG or
-        BiometricManager.Authenticators.BIOMETRIC_WEAK
+    // SEGURIDAD: solo biometría "fuerte" (Clase 3). La "débil" (p. ej. reconocimiento facial por cámara)
+    // puede engañarse con una foto.
+    val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG
 
     val canAuth = BiometricManager.from(activity).canAuthenticate(authenticators)
     if (canAuth != BiometricManager.BIOMETRIC_SUCCESS) {

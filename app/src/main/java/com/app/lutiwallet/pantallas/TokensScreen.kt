@@ -1,10 +1,14 @@
 package com.app.lutiwallet.pantallas
 
+import com.app.lutiwallet.ui.theme.*
 import android.widget.Toast
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -73,6 +77,9 @@ fun TokensScreen(
     var resultadosBusqueda by remember { mutableStateOf<List<Token>>(emptyList()) }
     var buscando by remember { mutableStateOf(false) }
     var tokenParaSwap by remember { mutableStateOf<Token?>(null) }
+    var swapVender by remember { mutableStateOf(false) }
+    var tokenDetalle by remember { mutableStateOf<Token?>(null) }
+    var pestanaLista by remember { mutableStateOf(0) }
     var tokenParaRecibir by remember { mutableStateOf<Token?>(null) }
     var tokenParaEnviar by remember { mutableStateOf<Token?>(null) }
     var tokenParaSeleccionarEnvio by remember { mutableStateOf<Token?>(null) }
@@ -96,135 +103,170 @@ fun TokensScreen(
         viewModel.refreshTokens(direccionActiva)
     }
 
-    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        Spacer(Modifier.height(20.dp))
-        Text(textos["mis_tokens"] ?: "MIS TOKENS", fontSize = 11.sp, fontWeight = FontWeight.Black, color = Color.Gray, letterSpacing = 1.5.sp)
-        Spacer(Modifier.height(8.dp))
-        Text("$ ${totalFiat.format(2)} $fiatSeleccionada", fontSize = 36.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
-        Text("≈ u$ ${totalUsd.format(2)} USD", fontSize = 13.sp, color = Color.Cyan, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(24.dp))
+    // Búsqueda con debounce: espera a que el usuario deje de tipear (evita resultados desordenados)
+    LaunchedEffect(busqueda) {
+        if (busqueda.trim().length >= 2) {
+            buscando = true
+            delay(350)
+            resultadosBusqueda = JupiterManager.buscarTokensPorNombre(busqueda.trim())
+            buscando = false
+        } else {
+            resultadosBusqueda = emptyList()
+            buscando = false
+        }
+    }
+
+    // Precios de favoritos/populares (no vienen con la wallet) para mostrarlos en la lista
+    val tokensFavoritos = run {
+        val pop = TOKENS_POPULARES.filter { favoritosActuales.contains(it.mintAddress) && !it.esSOL }
+        val custom = obtenerTokensFavoritos(context).filter { c ->
+            favoritosActuales.contains(c.mintAddress) && pop.none { it.mintAddress == c.mintAddress }
+        }
+        pop + custom
+    }
+    val populares = remember { TOKENS_POPULARES.filter { !it.esSOL } }
+    var preciosExtra by remember { mutableStateOf<Map<String, Pair<Double, Double>>>(emptyMap()) }
+    LaunchedEffect(favoritosActuales, tokens.size) {
+        val mints = (tokensFavoritos + populares).map { it.mintAddress }
+            .filter { m -> tokens.none { it.mintAddress == m && it.precioUsd > 0 } }.distinct()
+        if (mints.isEmpty()) return@LaunchedEffect
+        val precios = runCatching { JupiterManager.obtenerPrecios(mints) }.getOrDefault(emptyMap())
+        val cambios = runCatching { JupiterManager.obtenerCambios24h(mints) }.getOrDefault(emptyMap())
+        preciosExtra = preciosExtra + mints.associateWith { (precios[it] ?: 0.0) to (cambios[it] ?: 0.0) }
+    }
+    /** Mismo token pero con saldo/precio de la wallet si lo tenés, o con el precio descargado. */
+    fun completar(t: Token): Token = tokens.firstOrNull { it.mintAddress == t.mintAddress }
+        ?: preciosExtra[t.mintAddress]?.let { (p, c) -> t.copy(precioUsd = if (t.precioUsd > 0) t.precioUsd else p, cambio24h = if (t.cambio24h != 0.0) t.cambio24h else c) }
+        ?: t
+
+    Column(modifier = Modifier.fillMaxSize()) {
+      Column(Modifier.padding(horizontal = 20.dp)) {
+        Spacer(Modifier.height(16.dp))
+        TituloSeccion(textos["mis_tokens"] ?: "MIS TOKENS")
+        Spacer(Modifier.height(6.dp))
+        Text("$ ${totalFiat.format(2)} $fiatSeleccionada", fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 1)
+        Text(
+            "≈ u$ ${totalUsd.format(2)} USD", fontSize = 12.sp, color = LutiColors.Cyan, fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(top = 4.dp).background(LutiColors.Cyan.copy(0.1f), RoundedCornerShape(20.dp)).padding(horizontal = 10.dp, vertical = 3.dp)
+        )
+        Spacer(Modifier.height(16.dp))
 
         OutlinedTextField(
             value = busqueda,
-            onValueChange = { query ->
-                busqueda = query
-                if (query.length >= 2) {
-                    scope.launch {
-                        buscando = true
-                        resultadosBusqueda = JupiterManager.buscarTokensPorNombre(query)
-                        buscando = false
-                    }
-                } else {
-                    resultadosBusqueda = emptyList()
-                }
-            },
-            placeholder = { Text(textos["buscar_placeholder"] ?: "Buscar token por nombre o mint...", color = Color.Gray, fontSize = 13.sp) },
-            leadingIcon = { Icon(Icons.Default.Search, null, tint = Color.Cyan) },
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = Color.Cyan,
-                unfocusedBorderColor = Color.White.copy(0.1f),
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White
-            ),
+            onValueChange = { query -> busqueda = query },
+            placeholder = { Text(textos["buscar_placeholder"] ?: "Buscar token por nombre o mint...", color = LutiColors.TextoSec, fontSize = 13.sp) },
+            leadingIcon = { Icon(Icons.Default.Search, null, tint = LutiColors.Cyan) },
+            trailingIcon = if (busqueda.isNotEmpty()) { { IconButton(onClick = { busqueda = "" }) { Icon(Icons.Rounded.Close, "Borrar", tint = LutiColors.TextoSec) } } } else null,
+            modifier = Modifier.fillMaxWidth().flotante(RoundedCornerShape(20.dp), elevation = 10.dp),
+            shape = RoundedCornerShape(20.dp),
+            colors = lutiTextFieldColors(),
             singleLine = true
         )
 
-        Spacer(Modifier.height(16.dp))
-
-        if (cargandoTokens) {
-            Box(Modifier.fillMaxWidth().padding(vertical = 20.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = Color.Cyan, strokeWidth = 2.dp)
+        if (busqueda.length < 2) {
+            Spacer(Modifier.height(12.dp))
+            // Pestañas: una sección a la vez en vez de una lista larga
+            val pestanas = listOf(
+                "${textos["en_wallet"]?.lowercase()?.replaceFirstChar { it.uppercase() } ?: "Mis tokens"} (${tokens.size})",
+                "${textos["favoritos"]?.lowercase()?.replaceFirstChar { it.uppercase() } ?: "Favoritos"} (${tokensFavoritos.size})",
+                textos["populares"]?.lowercase()?.replaceFirstChar { it.uppercase() } ?: "Populares"
+            )
+            Row(
+                Modifier.fillMaxWidth().flotante(RoundedCornerShape(16.dp), elevation = 6.dp).padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                pestanas.forEachIndexed { i, txt ->
+                    val sel = i == pestanaLista
+                    Box(
+                        Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(12.dp))
+                            .then(if (sel) Modifier.background(LutiColors.Acento) else Modifier)
+                            .clickable { pestanaLista = i },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(txt, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                            color = if (sel) Color(0xFF05060B) else LutiColors.TextoSec)
+                    }
+                }
             }
         }
 
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Spacer(Modifier.height(6.dp))
+        if (cargandoTokens) {
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(2.dp)),
+                color = LutiColors.Cyan, trackColor = Color.Transparent
+            )
+        }
+      }
+
+        LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp)
+        ) {
+            val abrir: (Token) -> Unit = { t -> tokenDetalle = completar(t) }
             if (busqueda.length >= 2) {
                 if (buscando) {
                     item {
                         Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = Color.Cyan, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+                            CircularProgressIndicator(color = LutiColors.Cyan, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
                         }
                     }
                 } else if (resultadosBusqueda.isNotEmpty()) {
-                    item { Text(textos["resultados"] ?: "RESULTADOS", fontSize = 10.sp, color = Color.Gray, fontWeight = FontWeight.Bold, letterSpacing = 1.sp) }
-                    items(resultadosBusqueda) { token ->
-                        TokenBusquedaItem(
-                            token = token,
-                            esFavorito = favoritosActuales.contains(token.mintAddress),
-                            onToggleFavorito = { toggleFavoritoConToken(token) },
-                            onClick = {
-                                tokenParaSwap = token
-                                busqueda = ""
-                                resultadosBusqueda = emptyList()
-                            }
-                        )
+                    item { TituloSeccion(textos["resultados"] ?: "RESULTADOS") }
+                    items(resultadosBusqueda, key = { "b_" + it.mintAddress }) { token ->
+                        FilaToken(completar(token), factor, fiatSeleccionada, favoritosActuales.contains(token.mintAddress),
+                            { toggleFavoritoConToken(token) }) { abrir(token) }
                     }
                 } else {
-                    item { Text("${textos["sin_resultados"] ?: "Sin resultados para"} \"$busqueda\"", color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(16.dp)) }
+                    item { Text("${textos["sin_resultados"] ?: "Sin resultados para"} \"$busqueda\"", color = LutiColors.TextoSec, fontSize = 13.sp, modifier = Modifier.padding(16.dp)) }
                 }
             } else {
-                if (tokens.isNotEmpty()) {
-                    item { Text(textos["en_wallet"] ?: "EN TU WALLET", fontSize = 10.sp, color = Color.Gray, fontWeight = FontWeight.Bold, letterSpacing = 1.sp) }
-                    items(tokens) { token ->
-                        TokenWalletItem(
-                            token = token,
-                            esFavorito = favoritosActuales.contains(token.mintAddress),
-                            onToggleFavorito = { toggleFavoritoConToken(token) },
-                            onEnviar = {
-                                if (token.esSOL) tokenParaEnviar = token
-                                else tokenParaSeleccionarEnvio = token
-                            },
-                            onRecibir = { tokenParaRecibir = token },
-                            onSwap = { tokenParaSwap = token },
-                            lblRecibir = textos["recibir"] ?: "Recibir",
-                            lblEnviar = textos["enviar"] ?: "Enviar",
-                            lblSwap = textos["swap"] ?: "Swap"
-                        )
-                    }
+                val lista: List<Token> = when (pestanaLista) {
+                    0 -> tokens
+                    1 -> tokensFavoritos.map { completar(it) }
+                    else -> populares.map { completar(it) }
                 }
-
-                // Favoritos: populares + custom
-                val tokensFavoritosPopulares = TOKENS_POPULARES.filter {
-                    favoritosActuales.contains(it.mintAddress) && !it.esSOL
-                }
-                val tokensFavoritosCustom = obtenerTokensFavoritos(context).filter { custom ->
-                    favoritosActuales.contains(custom.mintAddress) &&
-                            tokensFavoritosPopulares.none { it.mintAddress == custom.mintAddress }
-                }
-                val tokensFavoritos = tokensFavoritosPopulares + tokensFavoritosCustom
-
-                if (tokensFavoritos.isNotEmpty()) {
+                if (lista.isEmpty()) {
                     item {
-                        Spacer(Modifier.height(8.dp))
-                        Text(textos["favoritos"] ?: "FAVORITOS", fontSize = 10.sp, color = Color.Gray, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                    }
-                    items(tokensFavoritos) { token ->
-                        TokenBusquedaItem(
-                            token = token,
-                            esFavorito = true,
-                            onToggleFavorito = { toggleFavoritoConToken(token) },
-                            onClick = { tokenParaSwap = token }
+                        Text(
+                            when (pestanaLista) {
+                                0 -> if (cargandoTokens) "Cargando tus tokens..." else "Todavía no tenés tokens. Comprá desde Populares."
+                                1 -> "Tocá la estrella de un token para agregarlo a favoritos."
+                                else -> ""
+                            },
+                            color = LutiColors.TextoSec, fontSize = 13.sp, textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(24.dp)
                         )
                     }
                 }
-
-                item {
-                    Spacer(Modifier.height(8.dp))
-                    Text(textos["populares"] ?: "TOKENS POPULARES", fontSize = 10.sp, color = Color.Gray, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                }
-                items(TOKENS_POPULARES.filter { !it.esSOL }) { token ->
-                    TokenBusquedaItem(
-                        token = token,
-                        esFavorito = favoritosActuales.contains(token.mintAddress),
-                        onToggleFavorito = { toggleFavoritoConToken(token) },
-                        onClick = { tokenParaSwap = token }
-                    )
+                items(lista, key = { "l${pestanaLista}_" + it.mintAddress }) { token ->
+                    FilaToken(token, factor, fiatSeleccionada, favoritosActuales.contains(token.mintAddress),
+                        { toggleFavoritoConToken(token) }) { abrir(token) }
                 }
             }
-            item { Spacer(Modifier.height(80.dp)) }
         }
+    }
+
+    // Detalle con gráfico
+    if (tokenDetalle != null) {
+        val token = tokenDetalle!!
+        TokenDetalleScreen(
+            token = token,
+            fiat = fiatSeleccionada,
+            esFavorito = favoritosActuales.contains(token.mintAddress),
+            historialToken = historialTotal.filter { tx ->
+                tx.tokenSymbol == token.symbol || (tx.esSwap && tx.tokenSymbolDestino == token.symbol)
+            }.take(8),
+            onToggleFavorito = { toggleFavoritoConToken(token) },
+            onComprar = { tokenDetalle = null; swapVender = false; tokenParaSwap = token },
+            onVender = { tokenDetalle = null; swapVender = true; tokenParaSwap = token },
+            onEnviar = {
+                tokenDetalle = null
+                if (token.esSOL) tokenParaEnviar = token else tokenParaSeleccionarEnvio = token
+            },
+            onRecibir = { tokenDetalle = null; tokenParaRecibir = token },
+            onDismiss = { tokenDetalle = null }
+        )
     }
 
     // BottomSheet
@@ -233,7 +275,7 @@ fun TokensScreen(
         ModalBottomSheet(
             onDismissRequest = { tokenParaSeleccionarEnvio = null },
             sheetState = sheetState,
-            containerColor = Color(0xFF1A1A1A),
+            containerColor = LutiColors.Dialogo,
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
         ) {
             Column(
@@ -247,32 +289,32 @@ fun TokensScreen(
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text("Enviar ${token.symbol}", color = Color.White, fontWeight = FontWeight.Black, fontSize = 18.sp)
-                        Text("Balance: ${token.balance.format(6)}", color = Color.Gray, fontSize = 12.sp)
+                        Text("Balance: ${token.balance.format(6)}", color = LutiColors.TextoSec, fontSize = 12.sp)
                     }
                 }
                 Spacer(Modifier.height(28.dp))
-                Text("¿Cómo querés ingresar la dirección?", color = Color.Gray, fontSize = 13.sp, textAlign = TextAlign.Center)
+                Text("¿Cómo querés ingresar la dirección?", color = LutiColors.TextoSec, fontSize = 13.sp, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(20.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Column(
                         modifier = Modifier.weight(1f).aspectRatio(1f)
-                            .background(Color.White.copy(0.05f), RoundedCornerShape(20.dp))
+                            .flotante(RoundedCornerShape(22.dp))
                             .clickable { tokenParaSeleccionarEnvio = null; mostrarCamaraEnvio = true; tokenEnEsperaDeQR = token }
                             .padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        Box(Modifier.size(64.dp).background(Color.Cyan.copy(0.15f), CircleShape), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.QrCodeScanner, null, tint = Color.Cyan, modifier = Modifier.size(36.dp))
+                        Box(Modifier.size(64.dp).background(LutiColors.Cyan.copy(0.15f), CircleShape), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.QrCodeScanner, null, tint = LutiColors.Cyan, modifier = Modifier.size(36.dp))
                         }
                         Spacer(Modifier.height(12.dp))
                         Text("Escanear QR", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp, textAlign = TextAlign.Center)
                         Spacer(Modifier.height(4.dp))
-                        Text("Apuntá la cámara al código QR", color = Color.Gray, fontSize = 11.sp, textAlign = TextAlign.Center)
+                        Text("Apuntá la cámara al código QR", color = LutiColors.TextoSec, fontSize = 11.sp, textAlign = TextAlign.Center)
                     }
                     Column(
                         modifier = Modifier.weight(1f).aspectRatio(1f)
-                            .background(Color.White.copy(0.05f), RoundedCornerShape(20.dp))
+                            .flotante(RoundedCornerShape(22.dp))
                             .clickable { tokenParaSeleccionarEnvio = null; destinoEscaneado = ""; tokenParaEnviar = token }
                             .padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -284,7 +326,7 @@ fun TokensScreen(
                         Spacer(Modifier.height(12.dp))
                         Text("Ingresar manual", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp, textAlign = TextAlign.Center)
                         Spacer(Modifier.height(4.dp))
-                        Text("Escribí o pegá la dirección", color = Color.Gray, fontSize = 11.sp, textAlign = TextAlign.Center)
+                        Text("Escribí o pegá la dirección", color = LutiColors.TextoSec, fontSize = 11.sp, textAlign = TextAlign.Center)
                     }
                 }
             }
@@ -296,7 +338,7 @@ fun TokensScreen(
         Dialog(onDismissRequest = { mostrarCamaraEnvio = false }) {
             Box(modifier = Modifier.size(350.dp).clip(RoundedCornerShape(28.dp)).background(Color.Black)) {
                 com.app.lutiwallet.QRScannerView { resultado ->
-                    destinoEscaneado = resultado
+                    destinoEscaneado = parsearDireccionQR(resultado)
                     mostrarCamaraEnvio = false
                     tokenParaEnviar = tokenEnEsperaDeQR
                     tokenEnEsperaDeQR = null
@@ -312,11 +354,11 @@ fun TokensScreen(
         val token = tokenParaRecibir!!
         AlertDialog(
             onDismissRequest = { tokenParaRecibir = null },
-            containerColor = Color(0xFF1A1A1A),
+            containerColor = LutiColors.Dialogo,
             title = { Text("RECIBIR ${token.symbol}", color = Color.White, fontWeight = FontWeight.Black, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
             text = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                    Text("Usá tu dirección de Solana para recibir ${token.symbol}", color = Color.Gray, fontSize = 12.sp, textAlign = TextAlign.Center)
+                    Text("Usá tu dirección de Solana para recibir ${token.symbol}", color = LutiColors.TextoSec, fontSize = 12.sp, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(16.dp))
                     val qrBitmap = remember(direccionActiva) { generateQRCode(direccionActiva) }
                     if (qrBitmap != null) {
@@ -329,12 +371,12 @@ fun TokensScreen(
                         color = Color.Black, shape = RoundedCornerShape(12.dp)) {
                         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(direccionActiva, color = Color.White, fontSize = 10.sp, modifier = Modifier.weight(1f), maxLines = 1)
-                            Icon(Icons.Rounded.ContentCopy, null, tint = Color.Cyan, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.ContentCopy, null, tint = LutiColors.Cyan, modifier = Modifier.size(16.dp))
                         }
                     }
                 }
             },
-            confirmButton = { Button(onClick = { tokenParaRecibir = null }, colors = ButtonDefaults.buttonColors(containerColor = Color.Cyan)) { Text("LISTO", color = Color.Black) } }
+            confirmButton = { Button(onClick = { tokenParaRecibir = null }, colors = ButtonDefaults.buttonColors(containerColor = LutiColors.Cyan)) { Text("LISTO", color = Color.Black) } }
         )
     }
 
@@ -348,16 +390,16 @@ fun TokensScreen(
 
         AlertDialog(
             onDismissRequest = { if (!enviando) { tokenParaEnviar = null; destinoEscaneado = "" } },
-            containerColor = Color(0xFF1A1A1A),
+            containerColor = LutiColors.Dialogo,
             title = { Text("ENVIAR ${token.symbol}", fontWeight = FontWeight.Bold, color = Color.White) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         ImagenToken(symbol = token.symbol, mintAddress = token.mintAddress, logoUrl = token.logoUrl, size = 32.dp)
                         Spacer(Modifier.width(8.dp))
                         Column {
                             Text(token.symbol, color = Color.White, fontWeight = FontWeight.Bold)
-                            Text("Balance: ${token.balance.format(6)}", color = Color.Gray, fontSize = 11.sp)
+                            Text("Balance: ${token.balance.format(6)}", color = LutiColors.TextoSec, fontSize = 11.sp)
                         }
                     }
                     OutlinedTextField(
@@ -367,14 +409,11 @@ fun TokensScreen(
                         trailingIcon = {
                             if (dest.isNotEmpty()) {
                                 IconButton(onClick = { dest = ""; errorMsj = null }) {
-                                    Icon(Icons.Rounded.Close, null, tint = Color.Gray, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Rounded.Close, null, tint = LutiColors.TextoSec, modifier = Modifier.size(16.dp))
                                 }
                             }
                         },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White, unfocusedTextColor = Color.White,
-                            focusedBorderColor = if (dest == destinoEscaneado && dest.isNotEmpty()) Color.Green else Color.Cyan
-                        )
+                        colors = lutiTextFieldColors(if (dest == destinoEscaneado && dest.isNotEmpty()) LutiColors.Verde else LutiColors.Cyan)
                     )
                     if (dest == destinoEscaneado && dest.isNotEmpty()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -387,8 +426,8 @@ fun TokensScreen(
                         value = mont, onValueChange = { mont = it; errorMsj = null },
                         label = { Text("Monto ${token.symbol}") },
                         shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
-                        trailingIcon = { TextButton(onClick = { mont = token.balance.format(6) }) { Text("MAX", color = Color.Cyan, fontSize = 11.sp) } },
-                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = Color.Cyan)
+                        trailingIcon = { TextButton(onClick = { mont = token.balance.format(6) }) { Text("MAX", color = LutiColors.Cyan, fontSize = 11.sp) } },
+                        colors = lutiTextFieldColors()
                     )
                     if (errorMsj != null) Text(errorMsj!!, color = Color.Red, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
@@ -399,6 +438,7 @@ fun TokensScreen(
                         val monto = mont.toDoubleOrNull()
                         when {
                             dest.isBlank() -> errorMsj = "Ingresá una dirección destino"
+                            !com.app.lutiwallet.SolanaUtils.isValidAddress(dest.trim()) -> errorMsj = "Dirección Solana inválida"
                             monto == null || monto <= 0 -> errorMsj = "Ingresá un monto válido"
                             monto > token.balance -> errorMsj = "Saldo insuficiente"
                             else -> {
@@ -408,30 +448,36 @@ fun TokensScreen(
                                     try {
                                         val txId = withContext(Dispatchers.IO) {
                                             if (token.esSOL) {
-                                                // SOL: cobrar comisión a tesorería primero
-                                                val comision = monto * COMISION_PORCENTAJE
-                                                val txCom = SolanaManager.sendSolReal(fraseActiva, DIRECCION_TESORERIA, comision)
-                                                if (txCom == null) return@withContext null
-                                                delay(800)
-                                                SolanaManager.sendSolReal(fraseActiva, dest.trim(), monto)
-                                            } else {
-                                                // SPL: cobrar comisión equivalente en SOL si hay precio disponible
-                                                val precioSol = tokens.firstOrNull { it.esSOL }?.precioUsd ?: 0.0
-                                                if (token.precioUsd > 0 && precioSol > 0) {
-                                                    val comisionSol = (monto * token.precioUsd * COMISION_PORCENTAJE) / precioSol
-                                                    if (comisionSol >= 0.000001) {
-                                                        val txCom = SolanaManager.sendSolReal(fraseActiva, DIRECCION_TESORERIA, comisionSol)
-                                                        if (txCom == null) return@withContext null
+                                                // SOL: envío principal primero, comisión solo si tiene éxito
+                                                val txPrincipal = SolanaManager.sendSolReal(fraseActiva, dest.trim(), monto)
+                                                if (txPrincipal != null) {
+                                                    val comision = monto * comisionPara(TipoOperacion.ENVIO, tokens)
+                                                    if (comision >= 0.000001) {
                                                         delay(800)
+                                                        SolanaManager.sendSolReal(fraseActiva, DIRECCION_TESORERIA, comision)
                                                     }
                                                 }
-                                                SolanaManager.sendSplToken(
+                                                txPrincipal
+                                            } else {
+                                                // SPL: envío principal primero, comisión solo si tiene éxito
+                                                val txPrincipal = SolanaManager.sendSplToken(
                                                     frase = fraseActiva,
                                                     mintAddress = token.mintAddress,
                                                     destino = dest.trim(),
                                                     cantidad = monto,
                                                     decimals = token.decimals
                                                 )
+                                                if (txPrincipal != null) {
+                                                    val precioSol = tokens.firstOrNull { it.esSOL }?.precioUsd ?: 0.0
+                                                    if (token.precioUsd > 0 && precioSol > 0) {
+                                                        val comisionSol = (monto * token.precioUsd * comisionPara(TipoOperacion.ENVIO, tokens)) / precioSol
+                                                        if (comisionSol >= 0.000001) {
+                                                            delay(800)
+                                                            SolanaManager.sendSolReal(fraseActiva, DIRECCION_TESORERIA, comisionSol)
+                                                        }
+                                                    }
+                                                }
+                                                txPrincipal
                                             }
                                         }
                                         if (txId != null) {
@@ -452,14 +498,14 @@ fun TokensScreen(
                         }
                     },
                     enabled = !enviando,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.Cyan)
+                    colors = ButtonDefaults.buttonColors(containerColor = LutiColors.Cyan)
                 ) {
                     if (enviando) { CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.Black, strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
                     Text(textos["confirmar"] ?: "CONFIRMAR", color = Color.Black, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { if (!enviando) { tokenParaEnviar = null; destinoEscaneado = "" } }) { Text(textos["cancelar"] ?: "CANCELAR", color = Color.Gray) }
+                TextButton(onClick = { if (!enviando) { tokenParaEnviar = null; destinoEscaneado = "" } }) { Text(textos["cancelar"] ?: "CANCELAR", color = LutiColors.TextoSec) }
             }
         )
     }
@@ -469,6 +515,7 @@ fun TokensScreen(
         SwapScreen(
             viewModel = viewModel,
             tokenDestino = tokenParaSwap!!,
+            vender = swapVender,
             tokens = tokens,
             fraseActiva = fraseActiva,
             direccionActiva = direccionActiva,
@@ -479,132 +526,65 @@ fun TokensScreen(
     }
 }
 
+/** Fila compacta: logo, símbolo, precio + cambio 24h; a la derecha tu valor y saldo (o estrella si no lo tenés). */
 @Composable
-fun TokenWalletItem(
+fun FilaToken(
     token: Token,
+    factorFiat: Double,
+    fiat: String,
     esFavorito: Boolean,
     onToggleFavorito: () -> Unit,
-    onEnviar: () -> Unit,
-    onRecibir: () -> Unit,
-    onSwap: () -> Unit,
-    lblRecibir: String = "Recibir",
-    lblEnviar: String = "Enviar",
-    lblSwap: String = "Swap"
-) {
-    var expandido by remember { mutableStateOf(false) }
-
-    Column(
-        modifier = Modifier.fillMaxWidth().background(Color.White.copy(0.05f), RoundedCornerShape(16.dp))
-            .clickable { expandido = !expandido }.padding(16.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ImagenToken(symbol = token.symbol, mintAddress = token.mintAddress, logoUrl = token.logoUrl, size = 44.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(token.symbol, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    if (token.esVerificado) {
-                        Spacer(Modifier.width(4.dp))
-                        Icon(Icons.Rounded.Verified, contentDescription = "Verificado", tint = Color.Cyan, modifier = Modifier.size(14.dp))
-                    }
-                }
-                Text(token.name.take(20), color = Color.Gray, fontSize = 11.sp)
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                if (token.esSOL) {
-                    Icon(Icons.Rounded.PushPin, contentDescription = "Fijado", tint = Color.Cyan, modifier = Modifier.size(16.dp))
-                } else {
-                    IconButton(onClick = onToggleFavorito, modifier = Modifier.size(24.dp)) {
-                        Icon(
-                            if (esFavorito) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                            contentDescription = "Favorito",
-                            tint = if (esFavorito) Color(0xFFFFD700) else Color.Gray,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-                Spacer(Modifier.height(2.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
-                    Text("${token.balance.format(4)} ${token.symbol}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    if (token.cambio24h != 0.0) {
-                        Spacer(Modifier.width(6.dp))
-                        val colorCambio = if (token.cambio24h >= 0) Color(0xFF00C853) else Color(0xFFFF5252)
-                        val signo = if (token.cambio24h >= 0) "+" else ""
-                        Surface(color = colorCambio.copy(alpha = 0.15f), shape = RoundedCornerShape(6.dp)) {
-                            Text(
-                                "$signo${"%.2f".format(token.cambio24h)}%",
-                                color = colorCambio,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                }
-                if (token.precioUsd > 0) Text("≈ u$ ${token.valorUsd.format(2)}", color = Color.Cyan, fontSize = 11.sp)
-            }
-        }
-        if (expandido) {
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onRecibir, modifier = Modifier.weight(1f).height(40.dp), shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(0.1f))) {
-                    Icon(Icons.Rounded.QrCode, null, modifier = Modifier.size(14.dp), tint = Color.White)
-                    Spacer(Modifier.width(4.dp))
-                    Text(lblRecibir, fontSize = 12.sp, color = Color.White)
-                }
-                Button(onClick = onEnviar, modifier = Modifier.weight(1f).height(40.dp), shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(0.1f))) {
-                    Icon(Icons.Rounded.Send, null, modifier = Modifier.size(14.dp), tint = Color.White)
-                    Spacer(Modifier.width(4.dp))
-                    Text(lblEnviar, fontSize = 12.sp, color = Color.White)
-                }
-                Button(onClick = onSwap, modifier = Modifier.weight(1f).height(40.dp), shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.Cyan)) {
-                    Icon(Icons.Rounded.SwapHoriz, null, modifier = Modifier.size(14.dp), tint = Color.Black)
-                    Spacer(Modifier.width(4.dp))
-                    Text(lblSwap, fontSize = 12.sp, color = Color.Black, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun TokenBusquedaItem(
-    token: Token,
-    esFavorito: Boolean = false,
-    onToggleFavorito: () -> Unit = {},
     onClick: () -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().background(Color.White.copy(0.03f), RoundedCornerShape(12.dp))
-            .clickable { onClick() }.padding(12.dp),
+        modifier = Modifier.fillMaxWidth()
+            .flotante(RoundedCornerShape(18.dp), elevation = 8.dp, glow = if (token.esLWT) LutiColors.Cyan else LutiColors.Violeta)
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ImagenToken(symbol = token.symbol, mintAddress = token.mintAddress, logoUrl = token.logoUrl, size = 36.dp)
+        ImagenToken(symbol = token.symbol, mintAddress = token.mintAddress, logoUrl = token.logoUrl, size = 40.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(token.symbol, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(token.symbol, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1)
                 if (token.esVerificado) {
                     Spacer(Modifier.width(4.dp))
-                    Icon(Icons.Rounded.Verified, contentDescription = "Verificado", tint = Color.Cyan, modifier = Modifier.size(13.dp))
+                    Icon(Icons.Rounded.Verified, contentDescription = "Verificado", tint = LutiColors.Cyan, modifier = Modifier.size(13.dp))
+                }
+                BadgesToken(token)
+            }
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (token.precioUsd > 0) formatearPrecio(token.precioUsd) else token.name.take(18),
+                    color = LutiColors.TextoSec, fontSize = 12.sp, maxLines = 1
+                )
+                if (token.cambio24h != 0.0) {
+                    Spacer(Modifier.width(6.dp))
+                    ChipCambio(token.cambio24h)
                 }
             }
-            Text(token.name.take(30), color = Color.Gray, fontSize = 11.sp)
         }
-        if (!token.esSOL) {
-            IconButton(onClick = onToggleFavorito, modifier = Modifier.size(32.dp)) {
+        if (token.balance > 0) {
+            Column(horizontalAlignment = Alignment.End) {
+                // Cantidad arriba (lo principal), valor en tu moneda abajo
+                Text("${formatearCantidad(token.balance)} ${token.symbol}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
+                if (token.precioUsd > 0) {
+                    Text("≈ ${formatearPrecioFiat(token.valorUsd * factorFiat)} $fiat", color = LutiColors.Cyan, fontSize = 11.sp, maxLines = 1)
+                }
+            }
+        } else if (!token.esSOL) {
+            IconButton(onClick = onToggleFavorito, modifier = Modifier.size(34.dp)) {
                 Icon(
                     if (esFavorito) Icons.Rounded.Star else Icons.Rounded.StarOutline,
                     contentDescription = "Favorito",
-                    tint = if (esFavorito) Color(0xFFFFD700) else Color.Gray,
-                    modifier = Modifier.size(16.dp)
+                    tint = if (esFavorito) Color(0xFFFFD700) else LutiColors.TextoSec,
+                    modifier = Modifier.size(18.dp)
                 )
             }
-            Spacer(Modifier.width(4.dp))
         }
-        Icon(Icons.Rounded.SwapHoriz, null, tint = Color.Cyan, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(2.dp))
+        Icon(Icons.Rounded.ChevronRight, null, tint = LutiColors.TextoSec.copy(0.6f), modifier = Modifier.size(18.dp))
     }
 }

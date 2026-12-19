@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import com.app.lutiwallet.utils.obtenerPrefsSeguras
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 
@@ -14,26 +15,24 @@ class LutiMessagingService : FirebaseMessagingService() {
 
     override fun onNewToken(token: String) {
         super.onNewToken(token)
-        getSharedPreferences("LutiWalletPrefs", Context.MODE_PRIVATE)
-            .edit()
-            .putString("fcm_token_local", token)
-            .apply()
+        // H-2: usar EncryptedSharedPreferences para proteger el token FCM
+        try {
+            obtenerPrefsSeguras(applicationContext)
+                .edit()
+                .putString("fcm_token_local", token)
+                .apply()
+        } catch (e: Exception) {
+            // Fallback si las prefs cifradas no están disponibles aún
+            getSharedPreferences("LutiWalletPrefs", Context.MODE_PRIVATE)
+                .edit().putString("fcm_token_local", token).apply()
+        }
     }
 
     override fun onMessageReceived(remoteMessage: RemoteMessage) {
-
-        val direccionEmisor = remoteMessage.data["sender_address"] ?: ""
-        val direccionPropia = remoteMessage.data["receiver_address"] ?: ""
-
-        remoteMessage.notification?.let {
-            mostrarNotificacion(it.title ?: "Nuevo Mensaje", it.body ?: "", direccionEmisor, direccionPropia)
-        } ?: run {
-            val tituloAlt = remoteMessage.data["title"] ?: "Nuevo Mensaje"
-            val bodyAlt = remoteMessage.data["body"] ?: ""
-            if (bodyAlt.isNotEmpty()) {
-                mostrarNotificacion(tituloAlt, bodyAlt, direccionEmisor, direccionPropia)
-            }
-        }
+        // SEGURIDAD: el contenido de la notificación NO se toma del payload. Cualquiera que tenga la clave
+        // del endpoint de notificaciones podría mandar títulos/textos falsos ("Mamá: mandame 2 SOL…")
+        // usando el apodo de un contacto. Se muestra un aviso fijo y el mensaje real se ve (verificado) en el chat.
+        mostrarNotificacion("LutiChat", "Tenés un mensaje nuevo. Abrí la app para verlo.", "", "")
     }
 
     private fun mostrarNotificacion(titulo: String, mensaje: String, emisor: String, propia: String) {
@@ -48,11 +47,9 @@ class LutiMessagingService : FirebaseMessagingService() {
 
         val channelId = "luti_chat_channel"
 
-        val nombreAMostrar = obtenerAliasLocal(this, propia, emisor)
-
         val notificationBuilder = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("LutiChat: $nombreAMostrar")
+            .setContentTitle(titulo)
             .setContentText(mensaje)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
@@ -68,18 +65,4 @@ class LutiMessagingService : FirebaseMessagingService() {
         manager.notify(System.currentTimeMillis().toInt(), notificationBuilder.build())
     }
 
-    private fun obtenerAliasLocal(context: Context, direccionPropia: String, direccionEmisor: String): String {
-        if (direccionEmisor.isEmpty()) return "Desconocido"
-
-        val nombreArchivo = "LutiContacts_${direccionPropia.take(10)}"
-        val prefs = context.getSharedPreferences(nombreArchivo, Context.MODE_PRIVATE)
-
-        val alias = prefs.getString("alias_$direccionEmisor", null)
-
-        return alias ?: if (direccionEmisor.length > 10) {
-            "${direccionEmisor.take(4)}...${direccionEmisor.takeLast(4)}"
-        } else {
-            direccionEmisor
-        }
-    }
 }

@@ -32,6 +32,13 @@ fun ImagenToken(
     val urls = remember(mintAddress, logoUrl) {
         buildList {
             if (logoUrl.isNotEmpty()) add(logoUrl)
+            // Logos en IPFS (pump.fun): ipfs.io suele ser lento o fallar → probar otros gateways
+            val cid = Regex("/ipfs/([^/?#]+)").find(logoUrl)?.groupValues?.get(1)
+            if (cid != null) {
+                add("https://dweb.link/ipfs/$cid")
+                add("https://gateway.pinata.cloud/ipfs/$cid")
+                add("https://ipfs.io/ipfs/$cid")
+            }
             add("https://cdn.jsdelivr.net/gh/solana-labs/token-list@main/assets/mainnet/$mintAddress/logo.png")
             add("https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/$mintAddress/logo.png")
         }.distinct()
@@ -66,12 +73,12 @@ fun ImagenToken(
             modifier = Modifier
                 .size(size)
                 .clip(CircleShape)
-                .background(Color.Cyan.copy(0.2f), CircleShape),
+                .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(com.app.lutiwallet.ui.theme.LutiColors.Cyan.copy(0.35f), com.app.lutiwallet.ui.theme.LutiColors.Violeta.copy(0.35f))), CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = symbol.take(2).uppercase(),
-                color = Color.Cyan,
+                color = Color.White,
                 fontWeight = FontWeight.Black,
                 fontSize = (size.value * 0.3f).sp
             )

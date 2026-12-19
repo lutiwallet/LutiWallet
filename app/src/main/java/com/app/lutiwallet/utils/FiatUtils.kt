@@ -9,26 +9,56 @@ fun Double.format(digits: Int): String = String.format(Locale.US, "%.${digits}f"
 const val DIRECCION_TESORERIA = "8tsgkjVPydnRjbcBGo7TjvmEaaLtRP4mY51MhwF5xLGH"
 const val COMISION_PORCENTAJE = 0.001
 const val MONTO_MINIMO_ENVIO = 0.001
-const val VERSION_INSTALADA = "1.1"
+
+// ─── $LWT (LutiWallet Token) — lanzado en pump.fun, Token-2022, 6 decimales ───
+const val LWT_MINT_ADDRESS = "Hcv4etTrv2L6Rab1qUsLz2xWWVtoJyvSoyajCpsGpump"
+const val LWT_LOGO = "https://ipfs.io/ipfs/Qmd2xUeF3ohfxTjqDnYnVbGc6vR8JnSyYAxqo2bs9YQ9kc"
+
+// Umbrales en USD (no en cantidad de tokens, para que siga accesible si el precio sube)
+const val LWT_UMBRAL_SIN_COMISION_ENVIOS = 50.0
+const val LWT_UMBRAL_SIN_COMISIONES = 500.0
+
+enum class TipoOperacion { ENVIO, SWAP }
+
+enum class NivelLwt(val etiqueta: String) {
+    NINGUNO(""),
+    HOLDER("Holder LWT · envíos sin comisión"),
+    VIP("Holder LWT VIP · sin comisiones")
+}
+
+/** Nivel de beneficio según el valor en USD de $LWT en la wallet. Sin precio confiable → sin beneficio. */
+fun nivelLwt(tokens: List<com.app.lutiwallet.modelo.Token>): NivelLwt {
+    val lwt = tokens.firstOrNull { it.mintAddress == LWT_MINT_ADDRESS } ?: return NivelLwt.NINGUNO
+    if (lwt.precioUsd <= 0.0 || lwt.precioUsd.isNaN() || lwt.precioUsd.isInfinite()) return NivelLwt.NINGUNO
+    val valor = lwt.balance * lwt.precioUsd
+    return when {
+        valor >= LWT_UMBRAL_SIN_COMISIONES -> NivelLwt.VIP
+        valor >= LWT_UMBRAL_SIN_COMISION_ENVIOS -> NivelLwt.HOLDER
+        else -> NivelLwt.NINGUNO
+    }
+}
+
+/**
+ * Porcentaje de comisión LutiWallet a cobrar según cuánto $LWT tiene el usuario.
+ *  ≥ $50 en LWT  → envíos sin comisión
+ *  ≥ $500 en LWT → sin ninguna comisión (envíos + swaps)
+ * Si el precio de LWT no es confiable se cobra la comisión normal.
+ */
+fun comisionPara(tipo: TipoOperacion, tokens: List<com.app.lutiwallet.modelo.Token>): Double =
+    when (nivelLwt(tokens)) {
+        NivelLwt.VIP -> 0.0
+        NivelLwt.HOLDER -> if (tipo == TipoOperacion.ENVIO) 0.0 else COMISION_PORCENTAJE
+        NivelLwt.NINGUNO -> COMISION_PORCENTAJE
+    }
+const val VERSION_INSTALADA = "2.6"
 
 
 val MONEDAS_FIAT = listOf("USD", "ARS", "BRL", "PYG", "EUR", "CNY", "INR", "AED", "GBP", "MXN")
 
 
-fun obtenerFactorFiat(moneda: String, precioDolarCrypto: Double): Double {
-    return when (moneda) {
-        "ARS" -> precioDolarCrypto
-        "BRL" -> 5.15
-        "PYG" -> 7400.0
-        "EUR" -> 0.92
-        "CNY" -> 7.23
-        "INR" -> 83.3
-        "AED" -> 3.67
-        "GBP" -> 0.79
-        "MXN" -> 16.5
-        else  -> 1.0
-    }
-}
+/** USD → moneda con cotización en vivo (ver [TipoCambio]). precioDolarCrypto queda por compatibilidad. */
+@Suppress("UNUSED_PARAMETER")
+fun obtenerFactorFiat(moneda: String, precioDolarCrypto: Double = 0.0): Double = TipoCambio.factor(moneda)
 
 
 val TEXTOS_IDIOMAS = mapOf(
@@ -187,6 +217,7 @@ val TEXTOS_IDIOMAS = mapOf(
 private const val CDN = "https://cdn.jsdelivr.net/gh/solana-labs/token-list@main/assets/mainnet"
 
 val TOKEN_METADATA_FALLBACK = mapOf(
+    LWT_MINT_ADDRESS to Pair("LWT", LWT_LOGO),
     "So11111111111111111111111111111111111111112" to Pair("SOL", "$CDN/So11111111111111111111111111111111111111112/logo.png"),
     "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" to Pair("USDC", "$CDN/EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v/logo.png"),
     "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB" to Pair("USDT", "$CDN/Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB/logo.png"),
@@ -194,12 +225,22 @@ val TOKEN_METADATA_FALLBACK = mapOf(
     "4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R" to Pair("RAY", "$CDN/4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R/logo.png"),
     "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN" to Pair("JUP", "https://static.jup.ag/jup/icon.png"),
     "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm" to Pair("WIF", "https://bafkreibk3covs5ltyqxa272uodhculbgn2zm52cygvel2ista7briqxiii.ipfs.nftstorage.link"),
-    "jtojtomepa8bdya6NkBeinmnwyclTDRevqkPoj17iKz" to Pair("JTO", "https://metadata.jito.network/token/jto/image")
+    "jtojtomepa8bdya6NkBeinmnwyclTDRevqkPoj17iKz" to Pair("JTO", "https://metadata.jito.network/token/jto/image"),
+    // Tokens Wormhole / cross-chain
+    "AavE1kKKnesPw4MuRJmJ9jZs9QzEE8CPxQ3ViczUDfc1" to Pair("AAVE", "https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/AavE1kKKnesPw4MuRJmJ9jZs9QzEE8CPxQ3ViczUDfc1/logo.png"),
+    "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs" to Pair("ETH", "https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs/logo.png"),
+    "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh" to Pair("WBTC", "https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh/logo.png"),
+    "orcaEKTdK7LKz57vaAYr9QeNsVEPfiu6QeMU1kektZE" to Pair("ORCA", "$CDN/orcaEKTdK7LKz57vaAYr9QeNsVEPfiu6QeMU1kektZE/logo.png"),
+    "MNDEFzGvMt87ueuHvVU9VcTqsAP5b3fTGPsHuuPA5ey" to Pair("MNDE", "$CDN/MNDEFzGvMt87ueuHvVU9VcTqsAP5b3fTGPsHuuPA5ey/logo.png"),
+    "mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So" to Pair("mSOL", "https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So/logo.png"),
+    "bSo13r4TkiE4KumL71LsHTPpL2euBYLFx6h9HP3piy1" to Pair("bSOL", "https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/bSo13r4TkiE4KumL71LsHTPpL2euBYLFx6h9HP3piy1/logo.png"),
+    "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn" to Pair("jitoSOL", "https://storage.googleapis.com/token-metadata/jitosol-icon.png")
 )
 
 fun obtenerFavoritos(context: android.content.Context): Set<String> {
     val prefs = context.getSharedPreferences("lutiwallet_favoritos", android.content.Context.MODE_PRIVATE)
     return prefs.getStringSet("favoritos", setOf(
+        LWT_MINT_ADDRESS,
         "So11111111111111111111111111111111111111112",
         "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
         "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
@@ -247,4 +288,30 @@ fun obtenerTokensFavoritos(context: android.content.Context): List<com.app.lutiw
             )
         } else null
     }
+}
+
+/** Texto de la línea de comisión LutiWallet en los resúmenes ("LutiWallet (0.1%)" o "LutiWallet (gratis con LWT)"). */
+fun etiquetaComision(porcentaje: Double): String =
+    if (porcentaje <= 0.0) "LutiWallet (gratis con LWT)"
+    else "LutiWallet (${java.math.BigDecimal(porcentaje * 100).stripTrailingZeros().toPlainString()}%)"
+
+/** Cantidad legible: 12.5M / 48,210 / 3.1416 / 0.000123 (tokens de pump.fun suelen tener millones de unidades). */
+fun formatearCantidad(v: Double): String {
+    val a = kotlin.math.abs(v)
+    return when {
+        a >= 1_000_000_000 -> String.format(Locale.US, "%.2fB", v / 1_000_000_000)
+        a >= 1_000_000 -> String.format(Locale.US, "%.2fM", v / 1_000_000)
+        a >= 10_000 -> String.format(Locale.US, "%,.0f", v)
+        a >= 1 -> java.math.BigDecimal(v).setScale(4, java.math.RoundingMode.DOWN).stripTrailingZeros().toPlainString()
+        a == 0.0 -> "0"
+        else -> java.math.BigDecimal(v).round(java.math.MathContext(4)).stripTrailingZeros().toPlainString()
+    }
+}
+
+/** Precio legible en USD: 152.34 / 0.0421 / 0.000001612 (4 cifras significativas para memecoins). */
+fun formatearPrecio(p: Double): String = when {
+    p >= 1 -> String.format(Locale.US, "%,.2f", p)
+    p >= 0.01 -> String.format(Locale.US, "%.4f", p)
+    p <= 0.0 -> "0"
+    else -> java.math.BigDecimal(p).round(java.math.MathContext(4)).toPlainString()
 }

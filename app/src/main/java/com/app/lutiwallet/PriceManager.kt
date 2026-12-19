@@ -2,12 +2,12 @@ package com.app.lutiwallet
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import com.app.lutiwallet.utils.LutiHttpClient
 
 object PriceManager {
-    private val client = OkHttpClient()
+    private val client = LutiHttpClient.apiClient
 
 
     suspend fun getSolPriceInUsd(): Double = withContext(Dispatchers.IO) {
@@ -54,15 +54,9 @@ object PriceManager {
     }
 
 
+    /** Dólar cripto en ARS. FIX: CriptoYa cambió "cripto" a un objeto y esto siempre devolvía 1500 fijo. */
     suspend fun getDolarCryptoArs(): Double = withContext(Dispatchers.IO) {
-        val request = Request.Builder()
-            .url("https://criptoya.com/api/dolar")
-            .build()
-        try {
-            val response = client.newCall(request).execute()
-            val json = JSONObject(response.body?.string() ?: "")
-
-            json.getDouble("cripto")
-        } catch (e: Exception) { 1500.0 }
+        runCatching { com.app.lutiwallet.utils.TipoCambio.actualizar() }
+        com.app.lutiwallet.utils.TipoCambio.factor("ARS")
     }
 }

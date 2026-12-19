@@ -7,6 +7,9 @@ import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.FirebaseDatabase
 import com.google.firebase.database.ValueEventListener
 
+/** Tiempo de retención del historial local y remoto (30 días en milisegundos) */
+private const val HISTORIAL_RETENSION_MS = 30L * 24 * 60 * 60 * 1000
+
 data class Transaccion(
     val tipo: String,
     val monto: String,
@@ -30,7 +33,17 @@ private fun dbHistorial(direccionOwner: String) =
         .getReference("historial")
         .child(direccionOwner)
 
+/** Campos que cubre el sello (todo menos dueño y estado, que se agregan aparte). */
+private fun camposSello(tipo: Any?, monto: Any?, fecha: Any?, hora: Any?, esEnvio: Any?, de: Any?, para: Any?,
+                        tokenSymbol: Any?, tokenSymbolDestino: Any?, montoDestino: Any?, esSwap: Any?, timestamp: Any?) =
+    listOf(tipo, monto, fecha, hora, esEnvio, de, para, tokenSymbol, tokenSymbolDestino, montoDestino, esSwap, timestamp)
+
 fun agregarTransaccionFirebase(tx: Transaccion) {
+    val estadoSellado = com.app.lutiwallet.utils.SelloHistorial.sellarEstado(
+        tx.direccionOwner, tx.estado,
+        camposSello(tx.tipo, tx.monto, tx.fecha, tx.hora, tx.esEnvio, tx.de, tx.para,
+            tx.tokenSymbol, tx.tokenSymbolDestino, tx.montoDestino, tx.esSwap, tx.timestamp)
+    )
     val map = hashMapOf<String, Any>(
         "tipo" to tx.tipo,
         "monto" to tx.monto,
@@ -39,7 +52,7 @@ fun agregarTransaccionFirebase(tx: Transaccion) {
         "esEnvio" to tx.esEnvio,
         "de" to tx.de,
         "para" to tx.para,
-        "estado" to tx.estado,
+        "estado" to estadoSellado,
         "direccionOwner" to tx.direccionOwner,
         "tokenSymbol" to tx.tokenSymbol,
         "tokenSymbolDestino" to tx.tokenSymbolDestino,
@@ -51,7 +64,7 @@ fun agregarTransaccionFirebase(tx: Transaccion) {
 }
 
 fun cargarHistorialFirebase(direccionOwner: String, onLoaded: (List<Transaccion>) -> Unit) {
-    val corte = System.currentTimeMillis() - (31L * 24 * 60 * 60 * 1000)
+    val corte = System.currentTimeMillis() - HISTORIAL_RETENSION_MS
     val ref = dbHistorial(direccionOwner)
 
     // Borrar entradas > 31 días
@@ -69,6 +82,13 @@ fun cargarHistorialFirebase(direccionOwner: String, onLoaded: (List<Transaccion>
                 snapshot.children.forEach { child ->
                     @Suppress("UNCHECKED_CAST")
                     val m = child.value as? Map<String, Any> ?: return@forEach
+                    // SEGURIDAD: descartar entradas sin sello válido (inyectadas por terceros)
+                    val tsRaw = (m["timestamp"] as? Number)?.toLong() ?: return@forEach
+                    val estadoOk = com.app.lutiwallet.utils.SelloHistorial.verificarEstado(
+                        direccionOwner, m["estado"] as? String ?: "",
+                        camposSello(m["tipo"], m["monto"], m["fecha"], m["hora"], m["esEnvio"], m["de"], m["para"],
+                            m["tokenSymbol"], m["tokenSymbolDestino"], m["montoDestino"], m["esSwap"], tsRaw)
+                    ) ?: return@forEach
                     lista.add(Transaccion(
                         tipo = m["tipo"] as? String ?: "",
                         monto = m["monto"] as? String ?: "",
@@ -77,13 +97,13 @@ fun cargarHistorialFirebase(direccionOwner: String, onLoaded: (List<Transaccion>
                         esEnvio = m["esEnvio"] as? Boolean ?: false,
                         de = m["de"] as? String ?: "",
                         para = m["para"] as? String ?: "",
-                        estado = m["estado"] as? String ?: "Éxito",
-                        direccionOwner = m["direccionOwner"] as? String ?: direccionOwner,
+                        estado = estadoOk,
+                        direccionOwner = direccionOwner,
                         tokenSymbol = m["tokenSymbol"] as? String ?: "SOL",
                         tokenSymbolDestino = m["tokenSymbolDestino"] as? String ?: "",
                         montoDestino = m["montoDestino"] as? String ?: "",
                         esSwap = m["esSwap"] as? Boolean ?: false,
-                        timestamp = (m["timestamp"] as? Long) ?: (m["timestamp"] as? Number)?.toLong() ?: System.currentTimeMillis()
+                        timestamp = tsRaw
                     ))
                 }
                 onLoaded(lista.sortedByDescending { it.timestamp })
@@ -104,7 +124,10 @@ fun cargarHistorialDesdeDisco(context: Context): List<Transaccion> {
     val prefsSeguras = obtenerPrefsSeguras(context)
     val raw = prefsSeguras.getString("historial_raw", "") ?: ""
     if (raw.isEmpty()) return emptyList()
-    return raw.split(";").mapNotNull {
+
+    val corte = System.currentTimeMillis() - HISTORIAL_RETENSION_MS
+
+    val lista = raw.split(";").mapNotNull {
         val parts = it.split("|")
         if (parts.size >= 9) {
             Transaccion(
@@ -124,5 +147,10 @@ fun cargarHistorialDesdeDisco(context: Context): List<Transaccion> {
                 timestamp = parts.getOrElse(13) { "0" }.toLongOrNull() ?: System.currentTimeMillis()
             )
         } else null
-    }
+    }.filter { it.timestamp > corte }
+
+    // Re-persistir con los registros ya podados para liberar storage
+    guardarHistorialEnDisco(context, lista)
+
+    return lista
 }

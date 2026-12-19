@@ -4,12 +4,12 @@ import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import com.app.lutiwallet.utils.LutiHttpClient
 
 object TokenManager {
-    private val client = OkHttpClient()
+    private val client = LutiHttpClient.apiClient
 
 
     fun guardarToken(context: Context, mintAddress: String) {
