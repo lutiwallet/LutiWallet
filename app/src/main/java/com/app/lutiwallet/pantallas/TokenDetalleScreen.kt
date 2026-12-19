@@ -72,7 +72,8 @@ fun TokenDetalleScreen(
     var seleccion by remember { mutableStateOf<PuntoPrecio?>(null) }
     var precioVivo by remember { mutableStateOf(token.precioUsd) }
 
-    LaunchedEffect(token.mintAddress, temporalidad) {
+    var reintento by remember { mutableStateOf(0) }
+    LaunchedEffect(token.mintAddress, temporalidad, reintento) {
         cargando = true
         fallo = false
         seleccion = null
@@ -170,7 +171,11 @@ fun TokenDetalleScreen(
                 ) {
                     when {
                         cargando && lista.isEmpty() -> CircularProgressIndicator(color = LutiColors.Cyan, strokeWidth = 2.dp, modifier = Modifier.size(26.dp))
-                        fallo -> Text("No se pudo cargar el gráfico.\nRevisá tu conexión.", color = LutiColors.TextoSec, fontSize = 12.sp, textAlign = TextAlign.Center)
+                        fallo -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("No se pudo cargar el gráfico.\nEl servidor de precios está ocupado o no hay conexión.",
+                                color = LutiColors.TextoSec, fontSize = 12.sp, textAlign = TextAlign.Center)
+                            TextButton(onClick = { reintento++ }) { Text("Reintentar", color = LutiColors.Cyan, fontWeight = FontWeight.Bold) }
+                        }
                         lista.size < 2 -> Text("Sin operaciones en este período", color = LutiColors.TextoSec, fontSize = 12.sp)
                         else -> GraficoPrecio(
                             puntos = lista,

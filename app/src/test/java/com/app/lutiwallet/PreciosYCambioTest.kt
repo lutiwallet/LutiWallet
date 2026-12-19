@@ -47,4 +47,28 @@ class PreciosYCambioTest {
         org.junit.Assert.assertTrue(t.factor("MXN") in 8.0..40.0)
         org.junit.Assert.assertTrue(t.arsEsCripto)
     }
+
+    @Test fun grafico_rellenaHuecosSinOperaciones() {
+        val paso = Temporalidad.H1.pasoMs
+        val ahora = 1_000L * paso
+        // Una operación vieja (antes de la ventana) y una sola dentro: debe quedar una línea completa de 61 puntos
+        val velas = listOf(
+            GraficoManager.Vela(ahora - 200 * paso, 1.0, 2.0),
+            GraficoManager.Vela(ahora - 30 * paso, 2.1, 3.0)
+        )
+        val r = GraficoManager.completarHuecos(velas, Temporalidad.H1, ahora)
+        assertEquals(61, r.size)
+        assertEquals(2.0, r.first().precio, 0.0)   // último cierre previo
+        assertEquals(3.0, r.last().precio, 0.0)    // se mantiene hasta ahora
+    }
+
+    @Test fun grafico_tokensPocoOperadosYBinance_enVivo() = runBlocking {
+        val lwt = GraficoManager.historial(com.app.lutiwallet.utils.LWT_MINT_ADDRESS, Temporalidad.D1)
+        val bonk = GraficoManager.historial("DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", Temporalidad.H1)
+        val jup = GraficoManager.historial("JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", Temporalidad.A1)
+        println("GRAFICOS: LWT 24H=" + lwt?.size + " BONK 1H=" + bonk?.size + " JUP 1A=" + jup?.size)
+        assertTrue("LWT debería dibujarse aunque casi no opere", (lwt?.size ?: 0) >= 2)
+        assertTrue((bonk?.size ?: 0) >= 50)
+        assertTrue((jup?.size ?: 0) >= 300)
+    }
 }

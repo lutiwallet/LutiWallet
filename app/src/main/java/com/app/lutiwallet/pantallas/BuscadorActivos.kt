@@ -6,6 +6,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
@@ -67,6 +74,19 @@ fun BuscadorActivos(
             .take(12)
     }
 
+    fun cerrar() { texto = ""; foco.clearFocus() }
+
+    // Volver (atrás) cierra el buscador en vez de salir de la pantalla
+    BackHandler(enabled = enfocado) { cerrar() }
+
+    // Si el teclado se baja (deslizando o con la flecha), se cierran las sugerencias
+    val tecladoAbierto = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    var tecladoEstuvoAbierto by remember { mutableStateOf(false) }
+    LaunchedEffect(tecladoAbierto) {
+        if (tecladoAbierto) tecladoEstuvoAbierto = true
+        else if (tecladoEstuvoAbierto && enfocado) { tecladoEstuvoAbierto = false; foco.clearFocus() }
+    }
+
     fun elegir(t: Token) {
         onSeleccionar(misTokens.firstOrNull { it.mintAddress == t.mintAddress } ?: t)
         texto = ""
@@ -90,18 +110,21 @@ fun BuscadorActivos(
                     singleLine = true,
                     textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
                     cursorBrush = SolidColor(LutiColors.Cyan),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { foco.clearFocus() }),
                     modifier = Modifier.fillMaxWidth().onFocusChanged { enfocado = it.isFocused }
                 )
             }
             if (buscando) CircularProgressIndicator(color = LutiColors.Cyan, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
             if (texto.isNotEmpty()) {
-                IconButton(onClick = { texto = "" }, modifier = Modifier.size(32.dp)) {
+                IconButton(onClick = { cerrar() }, modifier = Modifier.size(32.dp)) {
                     Icon(Icons.Rounded.Close, "Borrar", tint = LutiColors.TextoSec, modifier = Modifier.size(18.dp))
                 }
             }
         }
 
-        AnimatedVisibility(enfocado || q.isNotEmpty()) {
+        // Solo mientras se está usando el buscador
+        AnimatedVisibility(enfocado) {
             Column(
                 Modifier.fillMaxWidth().padding(top = 8.dp)
                     .flotante(RoundedCornerShape(20.dp), elevation = 14.dp, glow = LutiColors.Cyan)

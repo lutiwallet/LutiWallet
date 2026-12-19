@@ -28,6 +28,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -126,8 +130,14 @@ fun BilleteraScreen(
 
     val nivel = nivelLwt(tokens)
 
+    // Tocar fuera del buscador o desplazar la pantalla cierra las sugerencias
+    val focusManager = LocalFocusManager.current
+    val estadoLista = rememberLazyListState()
+    LaunchedEffect(estadoLista.isScrollInProgress) { if (estadoLista.isScrollInProgress) focusManager.clearFocus() }
+
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        state = estadoLista,
+        modifier = Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { focusManager.clearFocus() } },
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp)
     ) {
 
